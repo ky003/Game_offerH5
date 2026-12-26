@@ -1,9 +1,28 @@
-// Web Audio API synthesizer matching all 12 Godot SFX cues with zero external file latency.
+// AudioManager: plays the original 12 Godot .wav SFX files with an 8-player pool,
+// matching audio_manager.gd 1:1 (plus graceful Web Audio fallback if a file cannot play).
 window.AudioManager = (function () {
+  const SFX_PATHS = {
+    click: "assets/audio/click.wav",
+    hover: "assets/audio/hover.wav",
+    type: "assets/audio/type.wav",
+    stamp: "assets/audio/stamp.wav",
+    paper: "assets/audio/paper.wav",
+    ding: "assets/audio/ding.wav",
+    read_fail: "assets/audio/read_fail.wav",
+    coin: "assets/audio/coin.wav",
+    alarm: "assets/audio/alarm.wav",
+    shatter: "assets/audio/shatter.wav",
+    victory: "assets/audio/victory.wav",
+    gameover: "assets/audio/gameover.wav",
+  };
+
   const listeners = [];
-  let ctx = null;
+  const pool = [];
+  let nextIdx = 0;
   let muted = false;
   let lastHoverMs = 0;
+  let unlocked = false;
+  let fallbackCtx = null;
 
   try {
     const raw = localStorage.getItem("read_no_reply_save_v1");
@@ -13,120 +32,81 @@ window.AudioManager = (function () {
     }
   } catch (e) {}
 
-  function ensureCtx() {
-    if (!ctx) {
+  // Pre-create pooled Audio elements matching Godot's 8 AudioStreamPlayers
+  for (let i = 0; i < 8; i++) {
+    const a = new Audio();
+    a.preload = "auto";
+    pool.push(a);
+  }
+
+  // Preload SFX into browser cache
+  const preloaded = {};
+  Object.keys(SFX_PATHS).forEach((key) => {
+    const a = new Audio(SFX_PATHS[key]);
+    a.preload = "auto";
+    preloaded[key] = a;
+  });
+
+  function unlockAudio() {
+    if (unlocked) return;
+    unlocked = true;
+    try {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) ctx = new AC();
-    }
-    if (ctx && ctx.state === "suspended") {
-      ctx.resume().catch(() => {});
-    }
-    return ctx;
+      if (AC && !fallbackCtx) fallbackCtx = new AC();
+      if (fallbackCtx && fallbackCtx.state === "suspended") fallbackCtx.resume().catch(() => {});
+    } catch (e) {}
   }
 
-  function tone(freq, endFreq, dur, type, vol, delay = 0) {
-    const c = ensureCtx();
-    if (!c) return;
-    const t0 = c.currentTime + delay;
-    const osc = c.createOscillator();
-    const g = c.createGain();
-    osc.type = type || "triangle";
-    osc.frequency.setValueAtTime(freq, t0);
-    if (endFreq && endFreq !== freq) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
-    }
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(vol, t0 + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    osc.connect(g);
-    g.connect(c.destination);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.02);
-  }
+  window.addEventListener("pointerdown", unlockAudio, { once: true, passive: true });
+  window.addEventListener("touchstart", unlockAudio, { once: true, passive: true });
 
-  function noiseBurst(dur, filterFreq, vol, delay = 0) {
-    const c = ensureCtx();
-    if (!c) return;
-    const len = Math.max(1, Math.floor(c.sampleRate * dur));
-    const buf = c.createBuffer(1, len, c.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    const src = c.createBufferSource();
-    src.buffer = buf;
-    const filter = c.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.value = filterFreq;
-    filter.Q.value = 1.2;
-    const g = c.createGain();
-    const t0 = c.currentTime + delay;
-    g.gain.setValueAtTime(vol, t0);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(c.destination);
-    src.start(t0);
-    src.stop(t0 + dur + 0.02);
+  function fallbackBeep(name, vol, pitch) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!fallbackCtx) fallbackCtx = new AC();
+      if (fallbackCtx.state === "suspended") fallbackCtx.resume().catch(() => {});
+      const t0 = fallbackCtx.currentTime;
+      const osc = fallbackCtx.createOscillator();
+      const g = fallbackCtx.createGain();
+      osc.type = name === "stamp" ? "triangle" : "sine";
+      osc.frequency.setValueAtTime((name === "stamp" ? 130 : 520) * pitch, t0);
+      osc.frequency.exponentialRampToValueAtTime((name === "stamp" ? 48 : 260) * pitch, t0 + 0.08);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.18 * vol, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+      osc.connect(g);
+      g.connect(fallbackCtx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.13);
+    } catch (e) {}
   }
 
   function play(name, volDb = 0, pitchScale = 1) {
     if (muted) return;
+    const path = SFX_PATHS[name];
+    if (!path) return;
     if (name === "hover") {
       const now = performance.now();
       if (now - lastHoverMs < 70) return;
       lastHoverMs = now;
     }
-    const v = Math.min(1, Math.max(0.15, Math.pow(10, volDb / 20)));
+    const vol = Math.min(1, Math.max(0.05, Math.pow(10, volDb / 20)));
     const p = pitchScale || 1;
-    switch (name) {
-      case "click":
-        tone(520 * p, 240 * p, 0.055, "triangle", 0.14 * v);
-        break;
-      case "hover":
-        tone(680 * p, 520 * p, 0.03, "sine", 0.05 * v);
-        break;
-      case "type":
-        tone(820 * p, 400 * p, 0.025, "square", 0.04 * v);
-        break;
-      case "stamp":
-        tone(140 * p, 48 * p, 0.16, "triangle", 0.34 * v);
-        noiseBurst(0.09, 620 * p, 0.22 * v);
-        break;
-      case "paper":
-        noiseBurst(0.11, 1800 * p, 0.13 * v);
-        break;
-      case "ding":
-        tone(880 * p, 880 * p, 0.18, "sine", 0.12 * v);
-        tone(1320 * p, 1320 * p, 0.22, "sine", 0.09 * v, 0.05);
-        break;
-      case "read_fail":
-        tone(340 * p, 180 * p, 0.18, "sawtooth", 0.1 * v);
-        tone(220 * p, 150 * p, 0.2, "sawtooth", 0.08 * v, 0.08);
-        break;
-      case "coin":
-        tone(988 * p, 988 * p, 0.09, "sine", 0.12 * v);
-        tone(1319 * p, 1319 * p, 0.24, "sine", 0.14 * v, 0.07);
-        break;
-      case "alarm":
-        tone(560 * p, 420 * p, 0.13, "sawtooth", 0.1 * v);
-        tone(560 * p, 420 * p, 0.13, "sawtooth", 0.1 * v, 0.16);
-        break;
-      case "shatter":
-        noiseBurst(0.22, 3200 * p, 0.24 * v);
-        tone(1100 * p, 240 * p, 0.18, "sawtooth", 0.09 * v);
-        break;
-      case "victory":
-        tone(523.25 * p, 523.25 * p, 0.14, "triangle", 0.14 * v, 0);
-        tone(659.25 * p, 659.25 * p, 0.14, "triangle", 0.14 * v, 0.11);
-        tone(783.99 * p, 783.99 * p, 0.14, "triangle", 0.14 * v, 0.22);
-        tone(1046.5 * p, 1046.5 * p, 0.36, "triangle", 0.16 * v, 0.33);
-        break;
-      case "gameover":
-        tone(392 * p, 370 * p, 0.22, "triangle", 0.13 * v, 0);
-        tone(349.23 * p, 329.63 * p, 0.22, "triangle", 0.13 * v, 0.2);
-        tone(261.63 * p, 196 * p, 0.42, "triangle", 0.15 * v, 0.4);
-        break;
-      default:
-        tone(440 * p, 260 * p, 0.06, "triangle", 0.1 * v);
+    try {
+      const player = pool[nextIdx];
+      nextIdx = (nextIdx + 1) % pool.length;
+      player.pause();
+      player.src = path;
+      player.currentTime = 0;
+      player.volume = vol;
+      player.playbackRate = p;
+      const pr = player.play();
+      if (pr && typeof pr.catch === "function") {
+        pr.catch(() => fallbackBeep(name, vol, p));
+      }
+    } catch (e) {
+      fallbackBeep(name, vol, p);
     }
   }
 

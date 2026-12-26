@@ -103,7 +103,7 @@
     let rafId = null;
     let lastTs = 0;
     let nextLane = 0;
-    const LANE_Y = [6, 32];
+    const LANE_Y = [4, 28];
 
     function step(ts) {
       if (!lastTs) lastTs = ts;
@@ -1317,7 +1317,7 @@
     if (actNum === 4) {
       const trackPool = GD.INTERVIEW_QUESTIONS[`act4_${gc.track_id}`] || [];
       const shared = shuffle(GD.INTERVIEW_QUESTIONS.act4_shared).slice(0, 2);
-      questions = shuffle([pickRand(trackPool), ...shared].filter(Boolean));
+      questions = [...trackPool, ...shared].filter(Boolean);
     } else {
       questions = shuffle(GD.INTERVIEW_QUESTIONS.act5_boss).slice(0, 3);
     }
@@ -1332,6 +1332,15 @@
     let twistEvent = null;
     let twistDone = false;
     let twistResult = null;
+    // Shuffle Act 5 boss choice cards once per question so clicks never re-shuffle
+    const bossMeta = [
+      { img: "assets/images/boss_card_flatter.svg", caption: "笑脸接饼", sub: "顺着王总的话捧一句", color: "#B45309", soft: "#FEF6E6" },
+      { img: "assets/images/boss_card_logic.svg", caption: "冷静算账", sub: "拿底薪和规矩跟他讲", color: "#1F8A70", soft: "#E6F5F0" },
+      { img: "assets/images/boss_card_clapback.svg", caption: "犀利反问", sub: "用他的逻辑原话顶回去", color: "#D63638", soft: "#FEECEC" }
+    ];
+    const shuffledChoicesByQ = actNum === 5
+      ? questions.map((q) => shuffle((q.choices || []).map((c, idx) => ({ choice: c, meta: bossMeta[idx % 3] }))))
+      : [];
 
     const screen = document.createElement("div");
     screen.className = "screen interview-scroll";
@@ -1339,6 +1348,7 @@
     contentHost.appendChild(screen);
 
     function avatarFile(who, mood) {
+      if (who === "player") return "assets/images/player_avatar.svg";
       if (who === "boss") {
         if (mood === "angry") return "assets/images/boss_angry.svg";
         if (mood === "confused" || mood === "shock") return "assets/images/boss_confused.svg";
@@ -1351,56 +1361,66 @@
 
     function draw() {
       if (inTwist && twistEvent) {
+        const twistIcons = ["assets/images/boss_card_logic.svg", "assets/images/task_watermark.svg"];
+        const twistColors = ["#1F8A70", "#C97512"];
+        const twistSofts = ["#E6F5F0", "#FEF6E6"];
         const choicesHtml = twistEvent.choices
           .map(
-            (c, idx) => `<div class="action-strip ${twistDone ? "dimmed" : ""}" data-tidx="${idx}" style="border-left-color:${idx === 0 ? "#2563EB" : "#D98218"};">
+            (c, idx) => `<div class="action-strip ${twistDone ? "dimmed" : ""}" data-tidx="${idx}" style="border-left-color:${twistColors[idx % 2]};">
+              <img src="${twistIcons[idx % 2]}" alt="" />
               <div class="action-mid">
-                <div class="action-title" style="color:${idx === 0 ? "#2563EB" : "#D98218"};">${esc(c.label)}</div>
+                <div class="action-title" style="color:${twistColors[idx % 2]};">${esc(c.label)}</div>
                 <div class="action-desc">${esc(c.text)}</div>
               </div>
+              <span class="boss-card-badge" style="color:${twistColors[idx % 2]};background:${twistSofts[idx % 2]};border-color:${twistColors[idx % 2]};">回复 →</span>
             </div>`
           )
           .join("");
         screen.innerHTML = `
-          <div class="card task-brief" style="border-color:var(--gold);">
-            <div class="task-tags">
-              <span class="badge" style="background:var(--gold);color:#FFFDF8;">突发插曲</span>
+          <div class="card interviewer-card">
+            <div class="avatar-card">
+              <img src="${avatarFile("player", "smile")}" alt="" />
+              <div class="avatar-name">你 · 机智打工人</div>
             </div>
-            <div class="task-title">${esc(twistEvent.title)}</div>
-            <div class="task-desc">${esc(twistEvent.desc)}</div>
+            <div class="interviewer-info">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="badge" style="background:var(--slate);color:#FFFDF8;">幕间彩蛋</span>
+              </div>
+              <span class="typing-lbl">突发消息！</span>
+              <div class="question-lbl">${esc(twistEvent.title)}</div>
+              <div class="vibe-box">${esc(twistEvent.desc)}</div>
+            </div>
           </div>
-          <div class="strip-list">${choicesHtml}</div>
-          ${twistDone && twistResult ? `<div class="result-card">
-            <div class="result-title">${esc(twistResult.stamp)}</div>
-            <div class="result-body">${esc(twistResult.result)}</div>
-            <button id="twist-next-btn" class="btn-primary blue full-cta">继续王总面试</button>
-          </div>` : ""}
+          ${twistDone && twistResult ? `<div class="reply-box" style="border-color:${twistResult._color};background:${twistResult._soft};">${esc(twistResult.result)}</div>` : ""}
+          <div class="card input-area-card">
+            <div style="display:flex;">
+              <span class="badge" style="background:var(--teal-soft);color:#166B56;border:1px solid var(--teal);">收到一条突发通知，选个处理方式：</span>
+            </div>
+            <div class="strip-list">${choicesHtml}</div>
+            ${twistDone ? `<button id="twist-next-btn" class="btn-primary full-cta" style="background:var(--teal);border-color:#166B56;color:#FFFDF8;">迎战终局 Boss · HR 谈薪  →</button>` : ""}
+          </div>
         `;
         if (!twistDone) {
           screen.querySelectorAll(".action-strip").forEach((el) => {
             el.onclick = () => {
-              const c = twistEvent.choices[Number(el.dataset.tidx)];
+              const tidx = Number(el.dataset.tidx);
+              const c = twistEvent.choices[tidx];
               gc.applyEffects(c.effects || {}, true);
               if (c.item_reward) {
                 gc.addItem(c.item_reward);
+                AM.play("coin");
                 setTimeout(() => Danmaku.push(`🎁 获得道具【${GD.ITEMS[c.item_reward].name}】！`, GD.ITEMS[c.item_reward].color), 350);
               }
-              Stamp.show(c.stamp, "#C98A09", 5);
-              twistResult = c;
+              Stamp.show(c.stamp, twistColors[tidx % 2], 5);
+              twistResult = { ...c, _color: twistColors[tidx % 2], _soft: twistSofts[tidx % 2] };
               twistDone = true;
-              if (!gc.ending_triggered) draw();
+              if (!gc.ending_triggered) preserveScroll(screen, draw);
             };
           });
         } else {
           $("#twist-next-btn", screen).onclick = () => {
             AM.play("paper");
-            inTwist = false;
-            qIdx += 1;
-            answered = false;
-            spokenLine = "";
-            replyText = "";
-            currentMood = questions[qIdx]?.mood || "smug";
-            draw();
+            showAct6Screen();
           };
         }
         return;
@@ -1418,20 +1438,28 @@
               (st, idx) => `<div class="stance-card ${answered ? "dimmed" : ""}" data-sidx="${idx}">
                 <img src="assets/images/stance_${esc(st.stance)}.svg" alt="${esc(st.caption)}" />
                 <strong style="font-size:13px;">${esc(st.caption)}</strong>
-                <span class="stance-sub">点击表态</span>
+                <span class="stance-sub">点击出招</span>
               </div>`
             )
             .join("")}
         </div>`;
       } else {
-        inputHtml = `<div class="strip-list">
-          ${q.choices
+        const deck = shuffledChoicesByQ[qIdx] || [];
+        inputHtml = `<div style="font-size:13px;font-weight:700;color:var(--ink-soft);">王总圆桌出招——选一档接招语气：</div>
+        <div class="strip-list">
+          ${deck
             .map(
-              (c, idx) => `<div class="action-strip ${answered ? "dimmed" : ""}" data-cidx="${idx}" style="border-left-color:${idx === 0 ? "#D63638" : idx === 1 ? "#1F8A70" : "#2563EB"};">
-                <div class="action-mid">
-                  <div class="action-desc" style="font-size:14px;font-weight:700;color:var(--ink);">${esc(c.text)}</div>
-                </div>
-              </div>`
+              (item, idx) => {
+                const m = item.meta;
+                return `<div class="action-strip ${answered ? "dimmed" : ""}" data-cidx="${idx}" style="border-left-color:${m.color};background:#FFFCF8;">
+                  <img src="${m.img}" alt="${esc(m.caption)}" />
+                  <div class="action-mid">
+                    <div class="action-title" style="color:${m.color};">${esc(m.caption)}</div>
+                    <div class="action-desc">${esc(m.sub)}</div>
+                  </div>
+                  <span class="boss-card-badge" style="color:${m.color};background:${m.soft};border-color:${m.color};">出牌 →</span>
+                </div>`;
+              }
             )
             .join("")}
         </div>`;
@@ -1441,16 +1469,17 @@
         q.evidence_choice && evCount > 0 && !answered
           ? `<button id="iv-ev-btn" class="evidence-btn">
               <img src="assets/images/stance_evidence.svg" class="btn-icon" style="width:22px;height:22px;" alt="" />
-              <span>甩出 JD 截图证据反杀（剩余 ${evCount} 张）</span>
+              <span>甩出防身证据卡反杀（剩 ${evCount} 张）</span>
             </button>`
           : "";
 
+      const stageTag = actNum === 4 ? "业务面" : "老板面";
       const nextLabel =
-        qIdx + 1 < questions.length
-          ? "下一题"
-          : actNum === 4
-          ? "通过业务面 · 前往王总终面"
-          : "进入终局 · 第 6 幕 HR 谈薪战";
+        actNum === 5 && qIdx === questions.length - 1
+          ? "进入突发插曲  →"
+          : qIdx === questions.length - 1
+          ? "进入下一幕  →"
+          : "下一题  →";
 
       screen.innerHTML = `
         <div class="card interviewer-card">
@@ -1459,17 +1488,20 @@
             <div class="avatar-name">${esc(q.speaker_title)}</div>
           </div>
           <div class="interviewer-info">
-            <span class="typing-lbl">第 ${qIdx + 1}/${questions.length} 题</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="badge" style="background:var(--slate);color:#FFFDF8;">${stageTag} · ${qIdx + 1} / ${questions.length}</span>
+            </div>
+            <span class="typing-lbl">${esc(q.speaker_title)}：</span>
             <div class="question-lbl">${esc(q.question)}</div>
             <div class="vibe-box">${esc(q.vibe)}</div>
           </div>
         </div>
-        ${spokenLine ? `<div class="spoken-box"><img src="assets/images/player_avatar.svg" alt="" /><span>${esc(spokenLine)}</span></div>` : ""}
+        ${spokenLine ? `<div class="spoken-box"><img src="assets/images/player_avatar.svg" alt="" /><span>你：「${esc(spokenLine)}」</span></div>` : ""}
         ${replyText ? `<div class="reply-box">${esc(replyText)}</div>` : ""}
         <div class="card input-area-card">
           ${inputHtml}
           ${evBtnHtml}
-          ${answered ? `<button id="iv-next-btn" class="btn-primary red full-cta">${nextLabel}</button>` : ""}
+          ${answered ? `<button id="iv-next-btn" class="btn-primary full-cta" style="background:var(--teal);border-color:#166B56;color:#FFFDF8;">${nextLabel}</button>` : ""}
         </div>
       `;
 
@@ -1484,7 +1516,9 @@
         });
         screen.querySelectorAll(".action-strip[data-cidx]").forEach((el) => {
           el.onclick = () => {
-            const c = q.choices[Number(el.dataset.cidx)];
+            const item = (shuffledChoicesByQ[qIdx] || [])[Number(el.dataset.cidx)];
+            if (!item) return;
+            const c = item.choice;
             handleAnswer(c.text, c.effects, c.mood, c.stamp, c.reply, c.item_reward);
           };
         });
@@ -1500,20 +1534,19 @@
       } else {
         $("#iv-next-btn", screen).onclick = () => {
           AM.play("paper");
-          if (actNum === 5 && qIdx === 1 && !twistShown) {
-            twistShown = true;
-            twistEvent = pickRand(GD.TWIST_EVENTS);
-            inTwist = true;
-            if (twistEvent.danmaku) Danmaku.pushMany(twistEvent.danmaku, "#C98A09");
-            draw();
-            return;
-          }
           if (qIdx + 1 < questions.length) {
             qIdx += 1;
             answered = false;
             spokenLine = "";
             replyText = "";
             currentMood = questions[qIdx].mood;
+            draw();
+          } else if (actNum === 5 && !twistShown) {
+            twistShown = true;
+            twistEvent = pickRand(GD.TWIST_EVENTS);
+            inTwist = true;
+            AM.play("coin");
+            if (twistEvent.danmaku) Danmaku.pushMany(twistEvent.danmaku, "#1F8A70");
             draw();
           } else if (actNum === 4) {
             gc.spendLivingCost(60, "楼下咖啡馆干等两小时");
@@ -1668,14 +1701,14 @@
       if (round >= maxRounds) {
         battleEnded = true;
         battleLog += " 谈薪回合结束，点击下方结算结局！";
-        preserveScroll(screen, draw);
+        preserveScroll(screen, draw, [".act6-bottom"]);
         return;
       }
       round += 1;
       curAtk = deck[(round - 1) % deck.length];
       gc.recordQuote(curAtk.quote_id, `${curAtk.title}：${curAtk.line}`);
       Danmaku.pushMany(curAtk.danmaku || [], "#D63638");
-      preserveScroll(screen, draw);
+      preserveScroll(screen, draw, [".act6-bottom"]);
     }
 
     function draw() {
@@ -1704,39 +1737,43 @@
       const reserveNote = unusedEv.length > 2 ? `<div class="ev-reserve-note">还有 ${unusedEv.length - 2} 张备用证据卡将在你打出上方证据后自动补位</div>` : "";
 
       screen.innerHTML = `
-        <div class="card boss-card">
-          <div class="avatar-card">
-            <img src="${hrMoodImg()}" alt="" />
-            <div class="avatar-name">HR 总监 · 终局战</div>
-          </div>
-          <div class="boss-right">
-            <div class="boss-head">
-              <span class="boss-round">回合 ${round}/${maxRounds}</span>
-              <span class="next-atk-lbl">将出：${esc(curAtk.title)}</span>
+        <div class="act6-top">
+          <div class="card boss-card">
+            <div class="avatar-card">
+              <img src="${hrMoodImg()}" alt="" />
+              <div class="avatar-name">HR 总监 · 终局战</div>
             </div>
-            <div class="pie-lbl">画饼护盾 ${pieHp}/${maxPieHp}</div>
-            <div class="pie-bar-bg"><div class="pie-bar-fill" style="width:${hpPct}%"></div></div>
-            <div class="boss-speech">
-              <div class="boss-speech-title">「${esc(curAtk.title)}」</div>
-              <div class="boss-speech-line">${esc(curAtk.line)}</div>
+            <div class="boss-right">
+              <div class="boss-head">
+                <span class="boss-round">回合 ${round}/${maxRounds}</span>
+                <span class="next-atk-lbl">将出：${esc(curAtk.title)}</span>
+              </div>
+              <div class="pie-lbl">画饼护盾 ${pieHp}/${maxPieHp}</div>
+              <div class="pie-bar-bg"><div class="pie-bar-fill" style="width:${hpPct}%"></div></div>
+              <div class="boss-speech">
+                <div class="boss-speech-title">「${esc(curAtk.title)}」</div>
+                <div class="boss-speech-line">${esc(curAtk.line)}</div>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="sal-card">
-          <div class="sal-total">预估稳拿月薪：${fmtMoney(gc.negotiated_salary)}（标称 ${fmtMoney(gc.promised_salary)}）</div>
-          <div class="sal-bar">
-            <div class="sal-seg base" style="flex-grow:${Math.max(1, (salBase / totalSal) * 100)}"></div>
-            <div class="sal-seg perf" style="flex-grow:${Math.max(0, (salPerf / totalSal) * 100)}"></div>
-            <div class="sal-seg allow" style="flex-grow:${Math.max(0, (salAllow / totalSal) * 100)}"></div>
-            <div class="sal-seg pie" style="flex-grow:${Math.max(0, (salPie / totalSal) * 100)}"></div>
+          <div class="sal-card">
+            <div class="sal-total">预估稳拿月薪：${fmtMoney(gc.negotiated_salary)}（标称 ${fmtMoney(gc.promised_salary)}）</div>
+            <div class="sal-bar">
+              <div class="sal-seg base" style="flex-grow:${Math.max(1, (salBase / totalSal) * 100)}"></div>
+              <div class="sal-seg perf" style="flex-grow:${Math.max(0, (salPerf / totalSal) * 100)}"></div>
+              <div class="sal-seg allow" style="flex-grow:${Math.max(0, (salAllow / totalSal) * 100)}"></div>
+              <div class="sal-seg pie" style="flex-grow:${Math.max(0, (salPie / totalSal) * 100)}"></div>
+            </div>
+            <div class="sal-legend">底薪 ${fmtMoney(salBase)} · 绩效 ${fmtMoney(salPerf)} · 补贴 ${fmtMoney(salAllow)} · 画饼 ${fmtMoney(salPie)}</div>
           </div>
-          <div class="sal-legend">底薪 ${fmtMoney(salBase)} · 绩效 ${fmtMoney(salPerf)} · 补贴 ${fmtMoney(salAllow)} · 画饼 ${fmtMoney(salPie)}</div>
+          <div class="battle-log">${esc(battleLog)}</div>
         </div>
-        <div class="battle-log">${esc(battleLog)}</div>
-        ${battleEnded
-          ? `<button id="act6-finish-btn" class="btn-primary gold full-cta">查看最终求职战报</button>`
-          : `<div class="cards-grid">${negCardsHtml}${evCardsHtml}${reserveNote}</div>
-             <button id="act6-retreat-btn" class="retreat-btn">体面撤退（保住尊严与头发，直接触发撤退结局）</button>`}
+        <div class="act6-bottom">
+          ${battleEnded
+            ? `<button id="act6-finish-btn" class="btn-primary gold full-cta">查看最终求职战报</button>`
+            : `<div class="cards-grid">${negCardsHtml}${evCardsHtml}${reserveNote}</div>
+               <button id="act6-retreat-btn" class="retreat-btn">体面撤退（保住尊严与头发，直接触发撤退结局）</button>`}
+        </div>
       `;
 
       if (battleEnded) {
