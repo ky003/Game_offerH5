@@ -62,6 +62,7 @@
   const shakeRoot = $("#shake-root");
   const hudBar = $("#hud-bar");
   const contentHost = $("#content-host");
+  const sideFabBar = $("#side-fab-bar");
   const danmakuLayer = $("#danmaku-layer");
   const danmakuTag = $("#danmaku-tag");
   const danmakuLane = $("#danmaku-lane");
@@ -71,6 +72,22 @@
   const stampInner = $("#stamp-inner");
   const stampLabel = $("#stamp-label");
   const modalRoot = $("#modal-root");
+
+  // Preserve scrollTop of root & any inner scrollable containers across innerHTML re-renders
+  function preserveScroll(root, fn, scrollSelectors = []) {
+    const rootTop = root ? root.scrollTop : 0;
+    const saved = {};
+    scrollSelectors.forEach((sel) => {
+      const n = root ? root.querySelector(sel) : null;
+      if (n) saved[sel] = n.scrollTop;
+    });
+    fn();
+    if (root) root.scrollTop = rootTop;
+    scrollSelectors.forEach((sel) => {
+      const n = root ? root.querySelector(sel) : null;
+      if (n && sel in saved) n.scrollTop = saved[sel];
+    });
+  }
 
   // ========================= GLOBAL STATE =========================
   const gc = window.createGameController();
@@ -279,66 +296,68 @@
         ${comboHtml}
         ${shieldHtml}
         <span class="hud-ev-chip" title="剩余 JD 截图证据">
-          <img src="assets/images/icon_flag.svg" alt="" style="width:14px;height:14px;" />
+          <img src="assets/images/icon_flag.svg" alt="" style="width:13px;height:13px;" />
           ${s.evidence_count}
         </span>
-        <button class="hud-util-btn" id="hud-btn-props" title="道具背包">
-          <img src="assets/images/icon_bag.svg" alt="" class="btn-icon" style="width:15px;height:15px;" />
-          <span>${s.items_count}</span>
-        </button>
-        <button class="hud-util-btn" id="hud-btn-effects" title="当前加成与负面效果">
-          <span>状态</span>
-          <strong>${s.perks_count}</strong>
-        </button>
         <button class="hud-util-btn" id="hud-btn-codex" title="图鉴">
           <img src="assets/images/icon_book.svg" alt="" class="btn-icon" style="width:15px;height:15px;" />
         </button>
         <button class="hud-util-btn" id="hud-btn-sound" title="音效开关">
-          <img src="${soundIcon}" alt="" class="btn-icon" style="width:16px;height:16px;" />
+          <img src="${soundIcon}" alt="" class="btn-icon" style="width:15px;height:15px;" />
         </button>
         <button class="hud-util-btn" id="hud-btn-home" title="返回首页">🏠</button>
       </div>
       <div class="hud-row2">
         <div class="stat-gauge ${moneyDanger}" id="gauge-money">
           <div class="stat-top">
-            <img src="assets/images/icon_wallet.svg" alt="" />
-            <span class="stat-name">存款</span>
-            <span class="stat-val" style="color:${s.money <= 800 ? "#D63638" : "#9A5B0D"}">${fmtMoney(s.money)}</span>
+            <span class="stat-label-grp"><img src="assets/images/icon_wallet.svg" alt="" /><span class="stat-name">存款</span></span>
           </div>
+          <div class="stat-val" style="color:${s.money <= 800 ? "#D63638" : "#9A5B0D"}">${fmtMoney(s.money)}</div>
           <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${clamp((s.money / s.max_money) * 100, 0, 100)}%;background:${s.money <= 800 ? "#D63638" : "#D98218"}"></div></div>
         </div>
         <div class="stat-gauge ${mindDanger}" id="gauge-mind">
           <div class="stat-top">
-            <img src="assets/images/icon_mind.svg" alt="" />
-            <span class="stat-name">心态</span>
-            <span class="stat-val" style="color:${s.mind <= 22 ? "#D63638" : "#1F8A70"}">${s.mind}</span>
+            <span class="stat-label-grp"><img src="assets/images/icon_mind.svg" alt="" /><span class="stat-name">心态</span></span>
           </div>
+          <div class="stat-val" style="color:${s.mind <= 22 ? "#D63638" : "#1F8A70"}">${s.mind}</div>
           <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${clamp(s.mind, 0, 100)}%;background:${s.mind <= 22 ? "#D63638" : "#1F8A70"}"></div></div>
         </div>
         <div class="stat-gauge ${digDanger}" id="gauge-dignity">
           <div class="stat-top">
-            <img src="assets/images/icon_dignity.svg" alt="" />
-            <span class="stat-name">尊严</span>
-            <span class="stat-val" style="color:${s.dignity <= 22 ? "#D63638" : "#2563EB"}">${s.dignity}</span>
+            <span class="stat-label-grp"><img src="assets/images/icon_dignity.svg" alt="" /><span class="stat-name">尊严</span></span>
           </div>
+          <div class="stat-val" style="color:${s.dignity <= 22 ? "#D63638" : "#2563EB"}">${s.dignity}</div>
           <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${clamp(s.dignity, 0, 100)}%;background:${s.dignity <= 22 ? "#D63638" : "#2563EB"}"></div></div>
         </div>
         <div class="stat-gauge" id="gauge-offer">
           <div class="stat-top">
-            <img src="assets/images/icon_offer.svg" alt="" />
-            <span class="stat-name">Offer</span>
-            <span class="stat-val" style="color:#C98A09">${s.offer}%</span>
+            <span class="stat-label-grp"><img src="assets/images/icon_offer.svg" alt="" /><span class="stat-name">Offer</span></span>
           </div>
+          <div class="stat-val" style="color:#C98A09">${s.offer}%</div>
           <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${clamp(s.offer, 0, 100)}%;background:#C98A09"></div></div>
         </div>
       </div>
     `;
 
-    $("#hud-btn-props", hudBar).onclick = () => {
+    // Render floating right-side Props & Effects buttons
+    sideFabBar.innerHTML = `
+      <button class="side-fab-btn" id="fab-btn-props" title="道具背包">
+        <img src="assets/images/icon_bag.svg" alt="" />
+        <span>道具</span>
+        ${s.items_count > 0 ? `<span class="side-fab-badge">${s.items_count}</span>` : ""}
+      </button>
+      <button class="side-fab-btn effects" id="fab-btn-effects" title="当前加成与负面效果">
+        <img src="assets/images/icon_hint.svg" alt="" />
+        <span>状态</span>
+        ${s.perks_count > 0 ? `<span class="side-fab-badge">${s.perks_count}</span>` : ""}
+      </button>
+    `;
+
+    $("#fab-btn-props", sideFabBar).onclick = () => {
       AM.play("click");
       openPropsModal(currentScreen === "act6" ? act6ItemCallback : null);
     };
-    $("#hud-btn-effects", hudBar).onclick = () => {
+    $("#fab-btn-effects", sideFabBar).onclick = () => {
       AM.play("click");
       openRunEffectsModal();
     };
@@ -378,6 +397,7 @@
 
   function setChromeVisible(show) {
     hudBar.classList.toggle("hidden", !show);
+    sideFabBar.classList.toggle("hidden", !show);
     danmakuLayer.classList.toggle("hidden", !show);
   }
 
@@ -532,7 +552,7 @@
       $("#codex-hint-btn", card).onclick = () => {
         AM.play("click");
         showHints[tab] = !showHints[tab];
-        draw();
+        preserveScroll(card, draw, [".modal-scroll"]);
       };
       $("#codex-close-btn", card).onclick = () => {
         AM.play("click");
@@ -830,7 +850,7 @@
       $("#title-sound-btn", screen).onclick = () => {
         AM.toggleMute();
         AM.play("click");
-        draw();
+        preserveScroll(screen, draw);
       };
       if (pendingFortune) {
         $("#ft-detail-btn", screen).onclick = () => {
@@ -845,13 +865,13 @@
         pendingFortune = pickRand(GD.FORTUNES);
         const isBad = GD.PERK_DETAILS[pendingFortune.perk]?.is_debuff;
         Stamp.show(isBad ? "凶签预警" : "好运加持", isBad ? "#D63638" : "#C98A09", 4);
-        draw();
+        preserveScroll(screen, draw);
       };
       screen.querySelectorAll(".track-card").forEach((el) => {
         el.onclick = () => {
           AM.play("click");
           selectedTrack = el.dataset.track;
-          draw();
+          preserveScroll(screen, draw);
         };
       });
       $("#title-start-btn", screen).onclick = () => {
@@ -990,7 +1010,7 @@
               body: c.safe_note || "这是常规描述，别太草木皆兵啦。",
             });
           }
-          if (!gc.ending_triggered) draw();
+          if (!gc.ending_triggered) preserveScroll(screen, draw, [".jd-scroll"]);
         };
       });
 
@@ -1160,7 +1180,7 @@
           }
           AM.play("click");
           s.locked = !s.locked;
-          drawGacha();
+          preserveScroll(screen, drawGacha, [".matcher-list"]);
         };
       });
 
@@ -1172,7 +1192,7 @@
           if (!s.locked) s.current = pickRand(GD.RESUME_SLOTS[i].pool);
         });
         Danmaku.push("刷新简历卡！看看这次手气如何", "#2563EB");
-        drawGacha();
+        preserveScroll(screen, drawGacha, [".matcher-list"]);
       };
 
       $("#gacha-confirm-btn", screen).onclick = () => {
@@ -1271,7 +1291,7 @@
               result: c.result,
               deltaBadges: gc.formatDeltas(deltas),
             };
-            if (!gc.ending_triggered) draw();
+            if (!gc.ending_triggered) preserveScroll(screen, draw);
           };
         });
       } else {
@@ -1518,7 +1538,7 @@
       }
       Stamp.show(stampTxt || "已回应", isCounter ? "#D63638" : "#2563EB", isCounter ? 7 : 4);
       answered = true;
-      if (!gc.ending_triggered) draw();
+      if (!gc.ending_triggered) preserveScroll(screen, draw);
     }
 
     draw();
@@ -1648,14 +1668,14 @@
       if (round >= maxRounds) {
         battleEnded = true;
         battleLog += " 谈薪回合结束，点击下方结算结局！";
-        draw();
+        preserveScroll(screen, draw);
         return;
       }
       round += 1;
       curAtk = deck[(round - 1) % deck.length];
       gc.recordQuote(curAtk.quote_id, `${curAtk.title}：${curAtk.line}`);
       Danmaku.pushMany(curAtk.danmaku || [], "#D63638");
-      draw();
+      preserveScroll(screen, draw);
     }
 
     function draw() {
