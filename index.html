@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#EFE8DC" />
+  <title>已读不回：求职大冒险</title>
+  <link rel="icon" type="image/svg+xml" href="assets/images/icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="shake-root" class="shake-root">
+    <div id="phone-frame" class="phone-frame">
+      <!-- Top two-row HUD bar (hidden on title & ending) -->
+      <header id="hud-bar" class="hud-bar hidden"></header>
+
+      <!-- Main screen host -->
+      <main id="content-host" class="content-host"></main>
+
+      <!-- Bottom 2-lane floating danmaku ribbon (hidden on title & ending) -->
+      <footer id="danmaku-layer" class="danmaku-layer hidden">
+        <div class="danmaku-tag-wrap">
+          <span id="danmaku-tag" class="danmaku-tag">● 弹幕</span>
+        </div>
+        <div id="danmaku-lane" class="danmaku-lane">
+          <span id="danmaku-empty" class="danmaku-empty">职场围观群众就位，等待你的下一波神操作……</span>
+        </div>
+      </footer>
+
+      <!-- Dramatic rubber stamp slam overlay -->
+      <div id="stamp-overlay" class="stamp-overlay">
+        <svg id="stamp-ring-svg" class="stamp-ring-svg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+        <div id="stamp-holder" class="stamp-holder hidden">
+          <div id="stamp-inner" class="stamp-inner">
+            <span id="stamp-label" class="stamp-label">画饼预警</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modals container -->
+      <div id="modal-root" class="modal-root"></div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="audio.js"></script>
+  <script src="state.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

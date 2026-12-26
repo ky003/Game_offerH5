@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <clipPath id="c"><circle cx="64" cy="64" r="60"/></clipPath>
+  </defs>
+  <circle cx="64" cy="64" r="62" fill="#FDF2D8" stroke="#E6DDD0" stroke-width="4"/>
+  <g clip-path="url(#c)">
+    <ellipse cx="64" cy="50" rx="33" ry="29" fill="#3D3A39"/>
+    <rect x="55" y="80" width="18" height="18" rx="6" fill="#F2CEB0"/>
+    <circle cx="36" cy="62" r="6" fill="#F2CEB0"/>
+    <circle cx="92" cy="62" r="6" fill="#F2CEB0"/>
+    <ellipse cx="64" cy="60" rx="28" ry="30" fill="#F2CEB0"/>
+    <path d="M32,48 C36,24 92,24 96,48 C84,36 44,36 32,48 Z" fill="#3D3A39"/>
+    <path d="M40,28 Q64,16 88,28" fill="none" stroke="#3D3A39" stroke-width="4" stroke-linecap="round"/>
+    <path d="M34,94 L64,122 L94,94 L110,128 L18,128 Z" fill="#22252D"/>
+    <path d="M52,94 L64,120 L76,94 Z" fill="#FFFDF8"/>
+    <polygon points="64,97 58,108 64,124 70,108" fill="#C89B2B"/>
+    <path d="M44,49 L58,51" fill="none" stroke="#2D2A2E" stroke-width="3" stroke-linecap="round"/>
+    <path d="M70,48 Q78,44 85,49" fill="none" stroke="#2D2A2E" stroke-width="3" stroke-linecap="round"/>
+    <path d="M47,59 Q52,55 57,59" fill="none" stroke="#1F242D" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M71,59 Q76,55 81,59" fill="none" stroke="#1F242D" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M55,75 Q68,78 76,70" fill="none" stroke="#5E2B28" stroke-width="2.8" stroke-linecap="round"/>
+    <polygon points="96,24 98,30 104,32 98,34 96,40 94,34 88,32 94,30" fill="#F5B041"/>
+  </g>
+</svg>

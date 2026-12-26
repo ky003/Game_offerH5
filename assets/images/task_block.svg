@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <rect x="6" y="6" width="148" height="148" rx="28" fill="#FEECEC" stroke="#FCA5A5" stroke-width="4"/>
+  <polygon points="34,26 42,26 37,39 45,39 31,58 35,44 27,44" fill="#F5B041"/>
+  <polygon points="124,28 130,28 126,38 132,38 122,52 125,42 119,42" fill="#F87171"/>
+  <circle cx="80" cy="76" r="44" fill="#D63638" stroke="#FFFDF8" stroke-width="5"/>
+  <line x1="60" y1="56" x2="100" y2="96" stroke="#FFFDF8" stroke-width="10" stroke-linecap="round"/>
+  <line x1="100" y1="56" x2="60" y2="96" stroke="#FFFDF8" stroke-width="10" stroke-linecap="round"/>
+  <rect x="34" y="124" width="92" height="24" rx="12" fill="#7F1D1D"/>
+  <text x="80" y="141" font-family="sans-serif" font-size="13" font-weight="bold" fill="#FFFDF8" text-anchor="middle">已拉黑</text>
+</svg>

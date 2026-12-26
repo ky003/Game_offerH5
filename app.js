@@ -1,0 +1,1865 @@
+/* 《已读不回：求职大冒险》 H5 1:1 主程序 (移植自 Godot 4.8 全套界面与逻辑) */
+(function () {
+  "use strict";
+
+  const GD = window.GameData;
+  const SM = window.SaveManager;
+  const AM = window.AudioManager;
+
+  // ========================= HELPERS =========================
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = (s) =>
+    String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const pickRand = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const shuffle = (arr) => {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  const fmtMoney = (n) => "¥" + Math.round(n).toLocaleString("zh-CN");
+
+  function countAllQuotes() {
+    let total = 0;
+    Object.values(GD.ACT3_TASKS).forEach((arr) => { total += arr.length; });
+    total += GD.INTERVIEW_QUESTIONS.act4_shared.length;
+    total += GD.INTERVIEW_QUESTIONS.act4_programmer.length;
+    total += GD.INTERVIEW_QUESTIONS.act4_design.length;
+    total += GD.INTERVIEW_QUESTIONS.act4_admin.length;
+    total += GD.INTERVIEW_QUESTIONS.act5_boss.length;
+    total += GD.BOSS_ATTACKS.length;
+    return total;
+  }
+
+  function collectAllQuotes() {
+    const list = [];
+    Object.values(GD.ACT3_TASKS).forEach((arr) => {
+      arr.forEach((t) => {
+        if (t.quote_id) list.push({ id: t.quote_id, text: t.title, hint: t.quote_hint || "第 3 幕笔试/试稿" });
+      });
+    });
+    const iq = GD.INTERVIEW_QUESTIONS;
+    ["act4_shared", "act4_programmer", "act4_design", "act4_admin", "act5_boss"].forEach((k) => {
+      (iq[k] || []).forEach((q) => {
+        if (q.quote_id) list.push({ id: q.quote_id, text: q.question, hint: q.quote_hint || "面试金句" });
+      });
+    });
+    GD.BOSS_ATTACKS.forEach((a) => {
+      if (a.quote_id) list.push({ id: a.quote_id, text: `${a.title}：${a.line}`, hint: a.quote_hint || "第 6 幕谈薪战" });
+    });
+    return list;
+  }
+
+  // ========================= DOM REFS =========================
+  const shakeRoot = $("#shake-root");
+  const hudBar = $("#hud-bar");
+  const contentHost = $("#content-host");
+  const danmakuLayer = $("#danmaku-layer");
+  const danmakuTag = $("#danmaku-tag");
+  const danmakuLane = $("#danmaku-lane");
+  const danmakuEmpty = $("#danmaku-empty");
+  const stampRingSvg = $("#stamp-ring-svg");
+  const stampHolder = $("#stamp-holder");
+  const stampInner = $("#stamp-inner");
+  const stampLabel = $("#stamp-label");
+  const modalRoot = $("#modal-root");
+
+  // ========================= GLOBAL STATE =========================
+  const gc = window.createGameController();
+  let currentScreen = "title";
+  let pendingFortune = null;
+  let fortuneRolls = 0;
+  let act6ItemCallback = null;
+  let modalStack = [];
+
+  // ========================= DANMAKU LAYER =========================
+  const Danmaku = (function () {
+    let activePills = [];
+    let rafId = null;
+    let lastTs = 0;
+    let nextLane = 0;
+    const LANE_Y = [6, 32];
+
+    function step(ts) {
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      for (let i = activePills.length - 1; i >= 0; i--) {
+        const p = activePills[i];
+        p.x -= p.speed * dt;
+        p.el.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)`;
+        if (p.x + p.width < -24) {
+          p.el.remove();
+          activePills.splice(i, 1);
+        }
+      }
+      if (activePills.length === 0) {
+        danmakuEmpty.classList.remove("hidden");
+        rafId = null;
+        lastTs = 0;
+        return;
+      }
+      rafId = requestAnimationFrame(step);
+    }
+
+    function push(text, color = "#D63638") {
+      if (!text) return;
+      danmakuEmpty.classList.add("hidden");
+      const laneW = danmakuLane.clientWidth || 320;
+      const laneIdx = nextLane % 2;
+      nextLane += 1;
+      let startX = laneW + 10;
+      for (const p of activePills) {
+        if (p.lane === laneIdx) {
+          startX = Math.max(startX, p.x + p.width + 26);
+        }
+      }
+
+      const el = document.createElement("div");
+      el.className = "danmaku-pill";
+      el.style.borderColor = color;
+      el.textContent = text;
+      el.style.transform = `translate3d(${startX}px, ${LANE_Y[laneIdx]}px, 0)`;
+      danmakuLane.appendChild(el);
+      const width = el.offsetWidth || text.length * 13 + 22;
+
+      activePills.push({
+        el,
+        lane: laneIdx,
+        x: startX,
+        y: LANE_Y[laneIdx],
+        width,
+        speed: 86 + Math.random() * 24,
+      });
+
+      danmakuTag.classList.add("pulse");
+      danmakuTag.style.borderColor = color;
+      setTimeout(() => {
+        danmakuTag.classList.remove("pulse");
+        danmakuTag.style.borderColor = "";
+      }, 240);
+
+      if (!rafId) {
+        lastTs = 0;
+        rafId = requestAnimationFrame(step);
+      }
+    }
+
+    function pushMany(arr, color = "#D63638") {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((t, idx) => {
+        setTimeout(() => push(t, color), idx * 520);
+      });
+    }
+
+    function clear() {
+      activePills.forEach((p) => p.el.remove());
+      activePills = [];
+      danmakuEmpty.classList.remove("hidden");
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      lastTs = 0;
+    }
+
+    return { push, pushMany, clear };
+  })();
+
+  // ========================= STAMP OVERLAY & SHAKE =========================
+  const Stamp = (function () {
+    let timer = null;
+    let shakeTimer = null;
+
+    function triggerShake(intensity = 6, duration = 260) {
+      if (shakeTimer) clearInterval(shakeTimer);
+      const start = performance.now();
+      shakeTimer = setInterval(() => {
+        const elapsed = performance.now() - start;
+        if (elapsed >= duration) {
+          clearInterval(shakeTimer);
+          shakeTimer = null;
+          shakeRoot.style.transform = "";
+          return;
+        }
+        const decay = 1 - elapsed / duration;
+        const dx = (Math.random() * 2 - 1) * intensity * decay;
+        const dy = (Math.random() * 2 - 1) * intensity * decay;
+        shakeRoot.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      }, 16);
+    }
+
+    function spawnRings(color) {
+      const cx = 50;
+      const cy = 44;
+      stampRingSvg.innerHTML = "";
+      [0, 80].forEach((delay, idx) => {
+        setTimeout(() => {
+          const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          circle.setAttribute("cx", String(cx));
+          circle.setAttribute("cy", String(cy));
+          circle.setAttribute("r", "4");
+          circle.setAttribute("fill", "none");
+          circle.setAttribute("stroke", color);
+          circle.setAttribute("stroke-width", idx === 0 ? "1.6" : "0.9");
+          circle.setAttribute("opacity", "0.75");
+          circle.style.transition = "all 0.42s ease-out";
+          stampRingSvg.appendChild(circle);
+          requestAnimationFrame(() => {
+            circle.setAttribute("r", idx === 0 ? "28" : "38");
+            circle.setAttribute("opacity", "0");
+          });
+          setTimeout(() => circle.remove(), 460);
+        }, delay);
+      });
+    }
+
+    function show(text, color = "#D63638", shakeIntensity = 6) {
+      if (timer) clearTimeout(timer);
+      AM.play("stamp");
+      stampLabel.textContent = text;
+      stampLabel.style.color = color;
+      stampHolder.style.borderColor = color;
+      stampInner.style.borderColor = color;
+
+      const rot = (Math.random() * 20 - 10).toFixed(1);
+      stampHolder.style.left = "50%";
+      stampHolder.style.top = "44%";
+      stampHolder.style.transition = "none";
+      stampHolder.style.opacity = "0";
+      stampHolder.style.transform = `translate(-50%, -50%) rotate(${rot}deg) scale(1.85)`;
+      stampHolder.classList.remove("hidden");
+
+      requestAnimationFrame(() => {
+        stampHolder.style.transition = "transform 0.16s cubic-bezier(0.2, 1.4, 0.4, 1), opacity 0.12s ease-out";
+        stampHolder.style.opacity = "1";
+        stampHolder.style.transform = `translate(-50%, -50%) rotate(${rot}deg) scale(1)`;
+      });
+
+      spawnRings(color);
+      if (shakeIntensity > 0) triggerShake(shakeIntensity, 240);
+
+      timer = setTimeout(() => {
+        stampHolder.style.transition = "opacity 0.28s ease, transform 0.28s ease";
+        stampHolder.style.opacity = "0";
+        stampHolder.style.transform = `translate(-50%, -50%) rotate(${rot}deg) scale(1.12)`;
+        setTimeout(() => stampHolder.classList.add("hidden"), 290);
+      }, 650);
+    }
+
+    return { show, triggerShake };
+  })();
+
+  // ========================= HUD BAR =========================
+  function renderHud(snap, deltas) {
+    const s = snap || gc.getSnapshot();
+    const track = gc.getTrack();
+    const soundIcon = AM.muted ? "assets/images/icon_mute.svg" : "assets/images/icon_sound.svg";
+    const moneyDanger = s.money <= 800 ? "danger" : "";
+    const mindDanger = s.mind <= 22 ? "danger" : "";
+    const digDanger = s.dignity <= 22 ? "danger" : "";
+
+    const comboHtml = s.combo_count >= 2 ? `<span class="hud-combo-pill">连击 x${s.combo_count}</span>` : "";
+    const shieldHtml = s.shield_active ? `<span class="hud-shield-pill">🛡 护盾</span>` : "";
+
+    hudBar.innerHTML = `
+      <div class="hud-row1">
+        <div class="hud-left">
+          <span class="hud-act-pill">${esc(gc.stage_title)}</span>
+          <span class="hud-track-lbl">${esc(track.name)}</span>
+        </div>
+        ${comboHtml}
+        ${shieldHtml}
+        <span class="hud-ev-chip" title="剩余 JD 截图证据">
+          <img src="assets/images/icon_flag.svg" alt="" style="width:14px;height:14px;" />
+          ${s.evidence_count}
+        </span>
+        <button class="hud-util-btn" id="hud-btn-props" title="道具背包">
+          <img src="assets/images/icon_bag.svg" alt="" class="btn-icon" style="width:15px;height:15px;" />
+          <span>${s.items_count}</span>
+        </button>
+        <button class="hud-util-btn" id="hud-btn-effects" title="当前加成与负面效果">
+          <span>状态</span>
+          <strong>${s.perks_count}</strong>
+        </button>
+        <button class="hud-util-btn" id="hud-btn-codex" title="图鉴">
+          <img src="assets/images/icon_book.svg" alt="" class="btn-icon" style="width:15px;height:15px;" />
+        </button>
+        <button class="hud-util-btn" id="hud-btn-sound" title="音效开关">
+          <img src="${soundIcon}" alt="" class="btn-icon" style="width:16px;height:16px;" />
+        </button>
+        <button class="hud-util-btn" id="hud-btn-home" title="返回首页">🏠</button>
+      </div>
+      <div class="hud-row2">
+        <div class="stat-gauge ${moneyDanger}" id="gauge-money">
+          <div class="stat-top">
+            <img src="assets/images/icon_wallet.svg" alt="" />
+            <span class="stat-name">存款</span>
+            <span class="stat-val" style="color:${s.money <= 800 ? "#D63638" : "#9A5B0D"}">${fmtMoney(s.money)}</span>
+          </div>
+          <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${clamp((s.money / s.max_money) * 100, 0, 100)}%;background:${s.money <= 800 ? "#D63638" : "#D98218"}"></div></div>
+        </div>
+        <div class="stat-gauge ${mindDanger}" id="gauge-mind">
+          <div class="stat-top">
+            <img src="assets/images/icon_mind.svg" alt="" />
+            <span class="stat-name">心态</span>
+            <span class="stat-val" style="color:${s.mind <= 22 ? "#D63638" : "#1F8A70"}">${s.mind}</span>
+          </div>
+          <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${clamp(s.mind, 0, 100)}%;background:${s.mind <= 22 ? "#D63638" : "#1F8A70"}"></div></div>
+        </div>
+        <div class="stat-gauge ${digDanger}" id="gauge-dignity">
+          <div class="stat-top">
+            <img src="assets/images/icon_dignity.svg" alt="" />
+            <span class="stat-name">尊严</span>
+            <span class="stat-val" style="color:${s.dignity <= 22 ? "#D63638" : "#2563EB"}">${s.dignity}</span>
+          </div>
+          <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${clamp(s.dignity, 0, 100)}%;background:${s.dignity <= 22 ? "#D63638" : "#2563EB"}"></div></div>
+        </div>
+        <div class="stat-gauge" id="gauge-offer">
+          <div class="stat-top">
+            <img src="assets/images/icon_offer.svg" alt="" />
+            <span class="stat-name">Offer</span>
+            <span class="stat-val" style="color:#C98A09">${s.offer}%</span>
+          </div>
+          <div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${clamp(s.offer, 0, 100)}%;background:#C98A09"></div></div>
+        </div>
+      </div>
+    `;
+
+    $("#hud-btn-props", hudBar).onclick = () => {
+      AM.play("click");
+      openPropsModal(currentScreen === "act6" ? act6ItemCallback : null);
+    };
+    $("#hud-btn-effects", hudBar).onclick = () => {
+      AM.play("click");
+      openRunEffectsModal();
+    };
+    $("#hud-btn-codex", hudBar).onclick = () => {
+      AM.play("click");
+      openCodexModal();
+    };
+    $("#hud-btn-sound", hudBar).onclick = () => {
+      AM.toggleMute();
+      AM.play("click");
+      renderHud();
+    };
+    $("#hud-btn-home", hudBar).onclick = () => {
+      AM.play("click");
+      openHomeConfirmModal();
+    };
+
+    if (deltas && typeof deltas === "object") {
+      showFloatDelta("gauge-money", deltas.money ? `${deltas.money > 0 ? "+" : "-"}¥${Math.abs(deltas.money)}` : "", deltas.money >= 0);
+      showFloatDelta("gauge-mind", deltas.mind_blocked ? "护盾免疫!" : deltas.mind ? `${deltas.mind > 0 ? "+" : ""}${deltas.mind}` : "", deltas.mind_blocked || deltas.mind >= 0);
+      showFloatDelta("gauge-dignity", deltas.dignity ? `${deltas.dignity > 0 ? "+" : ""}${deltas.dignity}` : "", deltas.dignity >= 0);
+      showFloatDelta("gauge-offer", deltas.offer ? `${deltas.offer > 0 ? "+" : ""}${deltas.offer}%` : "", deltas.offer >= 0);
+    }
+  }
+
+  function showFloatDelta(gaugeId, text, positive) {
+    if (!text) return;
+    const g = document.getElementById(gaugeId);
+    if (!g) return;
+    const f = document.createElement("div");
+    f.className = "float-delta";
+    f.style.color = positive ? "#1F8A70" : "#D63638";
+    f.textContent = text;
+    g.appendChild(f);
+    setTimeout(() => f.remove(), 950);
+  }
+
+  function setChromeVisible(show) {
+    hudBar.classList.toggle("hidden", !show);
+    danmakuLayer.classList.toggle("hidden", !show);
+  }
+
+  // Subscribe to controller events
+  gc.on("stats", (snap, deltas) => {
+    if (!hudBar.classList.contains("hidden")) renderHud(snap, deltas);
+  });
+  gc.on("stage", () => {
+    if (!hudBar.classList.contains("hidden")) renderHud();
+  });
+  gc.on("danger", (statName) => {
+    AM.play("alarm", -6);
+    Danmaku.push(`⚠️ 警告：你的【${statName}】快见底了！`, "#D63638");
+  });
+  gc.on("instantEnd", (endingId) => {
+    AM.play("gameover");
+    setTimeout(() => showEndingScreen(endingId), 420);
+  });
+
+  // ========================= MODALS =========================
+  function pushModal(overlayEl) {
+    modalRoot.appendChild(overlayEl);
+    modalStack.push(overlayEl);
+    overlayEl.addEventListener("click", (e) => {
+      if (e.target === overlayEl) closeTopModal();
+    });
+  }
+
+  function closeTopModal() {
+    const el = modalStack.pop();
+    if (el) el.remove();
+  }
+
+  function closeAllModals() {
+    while (modalStack.length) modalStack.pop().remove();
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && modalStack.length > 0) {
+      closeTopModal();
+    } else if (e.key.toLowerCase() === "m" && e.target.tagName !== "INPUT" && e.target.tagName !== "TEXTAREA") {
+      AM.toggleMute();
+      if (!hudBar.classList.contains("hidden")) renderHud();
+      if (currentScreen === "title") {
+        const icon = $(".title-sound-icon");
+        if (icon) icon.src = AM.muted ? "assets/images/icon_mute.svg" : "assets/images/icon_sound.svg";
+      }
+    }
+  });
+
+  function openCodexModal() {
+    let tab = "ending";
+    const showHints = { ending: false, redflag: false, quote: false };
+    const allQuotes = collectAllQuotes();
+    const allEndings = Object.values(GD.ENDINGS);
+    const allFlags = Object.entries(GD.ALL_RED_FLAGS);
+
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    const card = document.createElement("div");
+    card.className = "modal-card";
+    overlay.appendChild(card);
+
+    function draw() {
+      const eCount = SM.data.endings_unlocked.length;
+      const fCount = SM.data.red_flags_unlocked.length;
+      const qCount = SM.data.quotes_unlocked.length;
+      let itemsHtml = "";
+
+      if (tab === "ending") {
+        itemsHtml = allEndings
+          .map((end) => {
+            const unlocked = SM.data.endings_unlocked.includes(end.id);
+            if (unlocked) {
+              return `<div class="modal-item" style="background:#FFFCF6;border-color:${end.color};border-width:2px;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span class="badge" style="background:${end.color};color:#FFFDF8;">${esc(end.rank)}</span>
+                  <strong>${esc(end.title)}</strong>
+                  <span style="font-size:11px;color:var(--ink-muted);margin-left:auto;">${esc(end.tag)}</span>
+                </div>
+                <div style="font-size:12px;color:var(--ink-soft);line-height:1.45;">${esc(end.epilogue)}</div>
+              </div>`;
+            }
+            return `<div class="modal-item">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="badge" style="background:#E2D7C6;color:var(--ink-soft);">?</span>
+                <strong style="color:var(--ink-muted);">未解锁结局（${esc(end.tag)}）</strong>
+              </div>
+              ${showHints.ending ? `<div class="hint-strip">💡 解锁提示：${esc(end.hint)}</div>` : ""}
+            </div>`;
+          })
+          .join("");
+      } else if (tab === "redflag") {
+        itemsHtml = allFlags
+          .map(([id, f]) => {
+            const unlocked = SM.data.red_flags_unlocked.includes(id);
+            if (unlocked) {
+              return `<div class="modal-item" style="background:var(--red-soft);border-color:var(--red);">
+                <div style="font-size:13px;font-weight:800;color:var(--red-dark);">🚩 ${esc(f.title)}</div>
+                <div style="font-size:12px;color:var(--ink);line-height:1.4;">${esc(f.plain)}</div>
+              </div>`;
+            }
+            return `<div class="modal-item">
+              <div style="font-size:13px;font-weight:700;color:var(--ink-muted);">？？？ · 未发现红旗</div>
+              ${showHints.redflag ? `<div class="hint-strip">💡 出现位置：${esc(f.hint)}</div>` : ""}
+            </div>`;
+          })
+          .join("");
+      } else {
+        itemsHtml = allQuotes
+          .map((q) => {
+            const unlocked = SM.data.quotes_unlocked.includes(q.id);
+            if (unlocked) {
+              return `<div class="modal-item" style="background:var(--amber-soft);border-color:var(--amber);">
+                <div style="font-size:13px;font-weight:700;color:var(--ink);">「${esc(q.text)}」</div>
+                <div style="font-size:11px;color:#9A5B0D;">${esc(q.hint)}</div>
+              </div>`;
+            }
+            return `<div class="modal-item">
+              <div style="font-size:13px;font-weight:700;color:var(--ink-muted);">未收集金句</div>
+              ${showHints.quote ? `<div class="hint-strip">💡 来源：${esc(q.hint)}</div>` : ""}
+            </div>`;
+          })
+          .join("");
+      }
+
+      card.innerHTML = `
+        <div class="modal-head">
+          <img src="assets/images/icon_book.svg" alt="" />
+          <span class="modal-title">黑话与结局图鉴</span>
+          <button id="codex-hint-btn" style="font-size:12px;padding:5px 10px;">
+            <img src="assets/images/icon_hint.svg" alt="" class="btn-icon" style="width:15px;height:15px;" />
+            <span>${showHints[tab] ? "隐藏提示" : "查看提示"}</span>
+          </button>
+          <button id="codex-close-btn" style="padding:5px 10px;">关闭</button>
+        </div>
+        <div class="modal-tabs">
+          <button data-tab="ending" class="${tab === "ending" ? "active" : ""}">结局 ${eCount}/${allEndings.length}</button>
+          <button data-tab="redflag" class="${tab === "redflag" ? "active" : ""}">红旗 ${fCount}/${allFlags.length}</button>
+          <button data-tab="quote" class="${tab === "quote" ? "active" : ""}">金句 ${qCount}/${allQuotes.length}</button>
+        </div>
+        <div class="modal-scroll">${itemsHtml}</div>
+      `;
+
+      card.querySelectorAll(".modal-tabs button").forEach((btn) => {
+        btn.onclick = () => {
+          AM.play("click");
+          tab = btn.dataset.tab;
+          draw();
+        };
+      });
+      $("#codex-hint-btn", card).onclick = () => {
+        AM.play("click");
+        showHints[tab] = !showHints[tab];
+        draw();
+      };
+      $("#codex-close-btn", card).onclick = () => {
+        AM.play("click");
+        closeTopModal();
+      };
+    }
+
+    draw();
+    pushModal(overlay);
+  }
+
+  function openPropsModal(onUseCallback) {
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    const card = document.createElement("div");
+    card.className = "modal-card";
+    overlay.appendChild(card);
+
+    function draw() {
+      const itemsHtml =
+        gc.items.length === 0
+          ? `<div class="modal-item" style="text-align:center;color:var(--ink-muted);padding:24px;">背包空空如也……去排雷、反杀或抽签搞点防身道具吧！</div>`
+          : gc.items
+              .map((id, idx) => {
+                const it = GD.ITEMS[id];
+                if (!it) return "";
+                return `<div class="modal-item" style="background:${it.soft};border-color:${it.color};border-width:2px;">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <strong style="color:${it.color};flex:1;">${esc(it.name)}</strong>
+                    <button data-idx="${idx}" data-id="${esc(id)}" class="btn-primary" style="background:${it.color};border-color:${it.color};padding:5px 12px;font-size:12px;">使用</button>
+                  </div>
+                  <div style="font-size:12px;color:var(--ink-soft);line-height:1.4;">${esc(it.desc)}</div>
+                </div>`;
+              })
+              .join("");
+
+      card.innerHTML = `
+        <div class="modal-head">
+          <img src="assets/images/icon_bag.svg" alt="" />
+          <span class="modal-title">求职防身道具（${gc.items.length}/4）</span>
+          <button id="props-close-btn" style="padding:5px 10px;">关闭</button>
+        </div>
+        <div class="modal-scroll">${itemsHtml}</div>
+      `;
+
+      card.querySelectorAll("button[data-id]").forEach((btn) => {
+        btn.onclick = () => {
+          const id = btn.dataset.id;
+          const res = gc.useItem(id);
+          if (!res) return;
+          AM.play("ding");
+          Stamp.show(res.stamp, GD.ITEMS[id].color, 5);
+          Danmaku.push(res.text, GD.ITEMS[id].color);
+          closeTopModal();
+          if (typeof onUseCallback === "function") onUseCallback(res, id);
+        };
+      });
+      $("#props-close-btn", card).onclick = () => {
+        AM.play("click");
+        closeTopModal();
+      };
+    }
+
+    draw();
+    pushModal(overlay);
+  }
+
+  function openRunEffectsModal(titleText = "本局加成与负面效果") {
+    const counts = {};
+    gc.active_perks.forEach((p) => { counts[p] = (counts[p] || 0) + 1; });
+
+    const mindMul = (gc.hasPerk("perk_mind_guard") ? 0.8 : 1) * (gc.hasPerk("debuff_mind_fragile") ? 1.3 : 1);
+    const digMul = (gc.hasPerk("perk_dignity_guard") ? 0.8 : 1) * (gc.hasPerk("debuff_dignity_fragile") ? 1.3 : 1);
+    const liveMul = (gc.hasPerk("perk_living_discount") ? 0.75 : 1) * (gc.hasPerk("debuff_living_tax") ? 1.8 : 1);
+    const pieDmgBonus = gc.countPerk("perk_pie_dmg") * 3;
+    const salNet = gc.countPerk("perk_salary_boost") * 200 - gc.countPerk("debuff_salary_cut") * 250;
+    const comboBonus = gc.countPerk("perk_combo_double") * 3;
+    const shieldAdd = gc.countPerk("debuff_pie_shield") * 40;
+    const rerollLoss = gc.countPerk("debuff_reroll_loss");
+
+    const sumRows = [
+      ["心态扣血倍率", `${Math.round(mindMul * 100)}%`, mindMul > 1.01 ? "#D63638" : mindMul < 0.99 ? "#1F8A70" : "#4B5565"],
+      ["尊严扣血倍率", `${Math.round(digMul * 100)}%`, digMul > 1.01 ? "#D63638" : digMul < 0.99 ? "#1F8A70" : "#4B5565"],
+      ["转场开销倍率", `${Math.round(liveMul * 100)}%`, liveMul > 1.01 ? "#D63638" : liveMul < 0.99 ? "#1F8A70" : "#4B5565"],
+      ["谈薪破盾附加", `+${pieDmgBonus} 点`, pieDmgBonus > 0 ? "#1F8A70" : "#4B5565"],
+      ["谈薪单次加薪偏移", `${salNet >= 0 ? "+" : ""}¥${salNet}`, salNet < 0 ? "#D63638" : salNet > 0 ? "#1F8A70" : "#4B5565"],
+      ["连击 x2+ 额外伤害", `+${comboBonus} 点`, comboBonus > 0 ? "#1F8A70" : "#4B5565"],
+      ["HR 初始画饼盾附加", `+${shieldAdd} 点`, shieldAdd > 0 ? "#D63638" : "#4B5565"],
+      ["第 2 幕刷新次数扣减", `-${rerollLoss} 次`, rerollLoss > 0 ? "#D63638" : "#4B5565"],
+    ]
+      .map(
+        ([k, v, c]) => `<div class="effect-sum-row"><span>${esc(k)}</span><strong style="color:${c}">${esc(v)}</strong></div>`
+      )
+      .join("");
+
+    const entries = Object.entries(counts);
+    const listHtml =
+      entries.length === 0
+        ? `<div class="modal-item" style="text-align:center;color:var(--ink-muted);">当前还没有生效的词条或运势效果。</div>`
+        : entries
+            .map(([pid, cnt]) => {
+              const info = GD.PERK_DETAILS[pid] || { name: pid, is_debuff: false, where: "全程", desc: "" };
+              const bg = info.is_debuff ? "var(--red-soft)" : "var(--teal-soft)";
+              const bd = info.is_debuff ? "var(--red)" : "var(--teal)";
+              const tag = info.is_debuff ? "负面" : "加成";
+              return `<div class="modal-item" style="background:${bg};border-color:${bd};">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="badge" style="background:${bd};color:#FFFDF8;">${tag}</span>
+                  <strong>${esc(info.name)}${cnt > 1 ? ` ×${cnt}` : ""}</strong>
+                  <span style="font-size:11px;color:var(--ink-muted);margin-left:auto;">${esc(info.where)}</span>
+                </div>
+                <div style="font-size:12px;color:var(--ink-soft);line-height:1.4;">${esc(info.desc)}</div>
+              </div>`;
+            })
+            .join("");
+
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    overlay.innerHTML = `<div class="modal-card">
+      <div class="modal-head">
+        <span class="modal-title">${esc(titleText)}</span>
+        <button id="fx-close-btn" style="padding:5px 10px;">关闭</button>
+      </div>
+      <div class="modal-scroll">
+        <div class="card-warm">${sumRows}</div>
+        ${listHtml}
+      </div>
+    </div>`;
+    $("#fx-close-btn", overlay).onclick = () => {
+      AM.play("click");
+      closeTopModal();
+    };
+    pushModal(overlay);
+  }
+
+  function openFortuneDetailModal(f) {
+    if (!f) return;
+    const p = GD.PERK_DETAILS[f.perk];
+    const it = f.grant_item ? GD.ITEMS[f.grant_item] : null;
+    const isDebuff = p && p.is_debuff;
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    overlay.innerHTML = `<div class="modal-card" style="max-width:480px;">
+      <div class="modal-head">
+        <span class="modal-title">${esc(f.sign)}</span>
+        <button id="ft-close-btn" style="padding:5px 10px;">关闭</button>
+      </div>
+      <div class="modal-scroll">
+        <div class="modal-item" style="background:${isDebuff ? "var(--red-soft)" : "var(--gold-soft)"};border-color:${isDebuff ? "var(--red)" : "var(--gold)"};">
+          <div><strong>宜：</strong>${esc(f.good)}</div>
+          <div><strong>忌：</strong>${esc(f.bad)}</div>
+          <div><strong>机制：</strong>${esc(f.buff)}</div>
+        </div>
+        ${p ? `<div class="modal-item">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="badge" style="background:${isDebuff ? "var(--red)" : "var(--teal)"};color:#FFFDF8;">${isDebuff ? "负面 Debuff" : "正面 Buff"}</span>
+            <strong>${esc(p.name)}</strong>
+            <span style="font-size:11px;color:var(--ink-muted);margin-left:auto;">${esc(p.where)}</span>
+          </div>
+          <div style="font-size:12px;color:var(--ink-soft);line-height:1.45;">${esc(p.desc)}</div>
+        </div>` : ""}
+        ${it ? `<div class="modal-item" style="background:${it.soft};border-color:${it.color};">
+          <strong>附赠道具：${esc(it.name)}</strong>
+          <div style="font-size:12px;color:var(--ink-soft);">${esc(it.desc)}</div>
+        </div>` : ""}
+      </div>
+    </div>`;
+    $("#ft-close-btn", overlay).onclick = () => {
+      AM.play("click");
+      closeTopModal();
+    };
+    pushModal(overlay);
+  }
+
+  function openHomeConfirmModal() {
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay";
+    overlay.innerHTML = `<div class="modal-card" style="max-width:420px;">
+      <div class="modal-head">
+        <span class="modal-title">返回首页？</span>
+      </div>
+      <div style="font-size:14px;color:var(--ink-soft);line-height:1.5;">当前求职进度不会保留，但已解锁的图鉴记录会自动保存。确定要直接结束本局吗？</div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:6px;">
+        <button id="hc-cancel">继续求职</button>
+        <button id="hc-ok" class="btn-primary red" style="padding:8px 16px;">返回首页</button>
+      </div>
+    </div>`;
+    $("#hc-cancel", overlay).onclick = () => {
+      AM.play("click");
+      closeTopModal();
+    };
+    $("#hc-ok", overlay).onclick = () => {
+      AM.play("click");
+      closeAllModals();
+      showTitleScreen();
+    };
+    pushModal(overlay);
+  }
+
+  // ========================= SCREEN 1: TITLE =========================
+  function showTitleScreen() {
+    currentScreen = "title";
+    act6ItemCallback = null;
+    setChromeVisible(false);
+    Danmaku.clear();
+
+    let selectedTrack = gc.track_id || "programmer";
+    const totalQuotes = countAllQuotes();
+    const totalEndings = Object.keys(GD.ENDINGS).length;
+    const totalFlags = Object.keys(GD.ALL_RED_FLAGS).length;
+
+    const screen = document.createElement("div");
+    screen.className = "screen title-screen";
+    contentHost.innerHTML = "";
+    contentHost.appendChild(screen);
+
+    function draw() {
+      const soundIcon = AM.muted ? "assets/images/icon_mute.svg" : "assets/images/icon_sound.svg";
+      const trackCards = ["programmer", "design", "admin"]
+        .map((id) => {
+          const t = GD.TRACKS[id];
+          const sel = id === selectedTrack;
+          return `<div class="track-card ${sel ? "selected" : ""}" data-track="${id}" style="${sel ? `border-color:${t.accent};` : ""}">
+            <div class="track-head">
+              <img src="${t.icon}" alt="" />
+              <div class="track-meta">
+                <div class="track-name">${esc(t.name)}</div>
+                <div class="track-sub" style="color:${t.accent}">${esc(t.subtitle)}</div>
+              </div>
+              <span class="track-sel-tag" style="color:${sel ? t.accent : "var(--ink-muted)"}">${sel ? "● 已选" : "选择"}</span>
+            </div>
+            <div class="track-desc">${esc(t.desc)}</div>
+            <div class="track-badges">
+              <span class="badge" style="background:${t.accent_soft};color:${t.accent};border-color:${t.accent};">${esc(t.badge)}</span>
+              <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;">启动资金 ${fmtMoney(t.start_money)}</span>
+              <span class="badge" style="background:var(--teal-soft);color:var(--teal);">标称月薪 ${fmtMoney(t.promised_salary)}</span>
+              <span class="badge" style="background:var(--card-subtle);color:var(--ink-soft);">底薪 ${fmtMoney(t.base_salary)}</span>
+            </div>
+          </div>`;
+        })
+        .join("");
+
+      const fMain = pendingFortune ? pendingFortune.sign : "今日求职运势：未抽签（最多可抽 2 次）";
+      const fSub = pendingFortune
+        ? `宜：${pendingFortune.good} · 忌：${pendingFortune.bad} · ${pendingFortune.buff}`
+        : "抽一张签带进面试，吉签加 Buff 送道具，凶签纯靠实力硬扛！";
+
+      screen.innerHTML = `
+        <img src="assets/images/coffee_ring.svg" class="coffee-ring-deco" alt="" />
+        <div class="title-top-row">
+          <button id="title-codex-btn">
+            <img src="assets/images/icon_book.svg" class="btn-icon" alt="" />
+            <span>图鉴</span>
+          </button>
+          <button id="title-sound-btn" title="音效开关">
+            <img src="${soundIcon}" class="btn-icon title-sound-icon" alt="" />
+          </button>
+        </div>
+        <div class="card title-hero">
+          <div class="title-hero-top">
+            <div class="title-hero-left">
+              <span class="badge" style="background:var(--red-soft);color:var(--red-dark);border-color:var(--red);">职场生存互动喜剧</span>
+              <h1 class="title-h1">已读不回<br/>求职大冒险</h1>
+            </div>
+            <div class="title-seal">
+              <div class="title-seal-main">已读<br/>不回</div>
+              <div class="title-seal-sub">NO REPLY</div>
+            </div>
+          </div>
+          <p class="title-desc">从 JD 排雷、灵魂聊天、随机简历抽卡，一路杀到老板面与 HR 谈薪 Boss 战。</p>
+          <div class="title-stats">已玩 ${SM.data.total_runs} 局 · 结局 ${SM.data.endings_unlocked.length}/${totalEndings} · 红旗 ${SM.data.red_flags_unlocked.length}/${totalFlags} · 金句 ${SM.data.quotes_unlocked.length}/${totalQuotes}${SM.data.best_salary > 0 ? ` · 最高 ${fmtMoney(SM.data.best_salary)}` : ""}</div>
+        </div>
+        <div class="fortune-card">
+          <div class="fortune-text">
+            <div class="fortune-main">${esc(fMain)}</div>
+            <div class="fortune-sub">${esc(fSub)}</div>
+          </div>
+          <div class="fortune-btns">
+            ${pendingFortune ? `<button id="ft-detail-btn" style="font-size:12px;padding:6px 10px;">详情</button>` : ""}
+            <button id="ft-roll-btn" ${fortuneRolls >= 2 ? "disabled" : ""} style="font-size:12px;padding:6px 10px;background:var(--card-white);border-color:var(--gold);color:#875C05;font-weight:700;">
+              ${fortuneRolls === 0 ? "抽签" : fortuneRolls === 1 ? "改命(1)" : "已抽完"}
+            </button>
+          </div>
+        </div>
+        <div class="section-label">选择你的求职赛道：</div>
+        <div class="tracks-col">${trackCards}</div>
+        <button id="title-start-btn" class="btn-primary red title-cta">开始求职 · 迎战已读不回</button>
+        <div class="title-foot">纯本地运行 · 自动存档 · 快捷键 M 静音 / Esc 关弹窗</div>
+      `;
+
+      $("#title-codex-btn", screen).onclick = () => {
+        AM.play("click");
+        openCodexModal();
+      };
+      $("#title-sound-btn", screen).onclick = () => {
+        AM.toggleMute();
+        AM.play("click");
+        draw();
+      };
+      if (pendingFortune) {
+        $("#ft-detail-btn", screen).onclick = () => {
+          AM.play("click");
+          openFortuneDetailModal(pendingFortune);
+        };
+      }
+      $("#ft-roll-btn", screen).onclick = () => {
+        if (fortuneRolls >= 2) return;
+        fortuneRolls += 1;
+        AM.play("coin");
+        pendingFortune = pickRand(GD.FORTUNES);
+        const isBad = GD.PERK_DETAILS[pendingFortune.perk]?.is_debuff;
+        Stamp.show(isBad ? "凶签预警" : "好运加持", isBad ? "#D63638" : "#C98A09", 4);
+        draw();
+      };
+      screen.querySelectorAll(".track-card").forEach((el) => {
+        el.onclick = () => {
+          AM.play("click");
+          selectedTrack = el.dataset.track;
+          draw();
+        };
+      });
+      $("#title-start-btn", screen).onclick = () => {
+        AM.play("paper");
+        gc.startNewRun(selectedTrack);
+        if (pendingFortune) {
+          gc.addPerk(pendingFortune.perk);
+          if (pendingFortune.grant_item) gc.addItem(pendingFortune.grant_item);
+          const f = pendingFortune;
+          pendingFortune = null;
+          fortuneRolls = 0;
+          setTimeout(() => Danmaku.push(`今日签运生效：${f.sign}（${f.buff}）`, "#C98A09"), 200);
+        }
+        showAct1Screen();
+      };
+    }
+
+    draw();
+  }
+
+  // ========================= SCREEN 2: ACT 1 JD =========================
+  function showAct1Screen() {
+    currentScreen = "act1";
+    act6ItemCallback = null;
+    setChromeVisible(true);
+    renderHud();
+
+    const jd = gc.current_jd;
+    const total = gc.total_red_flags_in_jd;
+    const checked = new Set();
+    const notes = [];
+    let allBonusGiven = false;
+
+    const screen = document.createElement("div");
+    screen.className = "screen act-pad";
+    contentHost.innerHTML = "";
+    contentHost.appendChild(screen);
+
+    Danmaku.push(`正在审阅：${jd.company} 的「${jd.title}」`, "#D63638");
+
+    function draw() {
+      const clausesHtml = jd.clauses
+        .map((c, idx) => {
+          let cls = "";
+          if (checked.has(idx)) cls = c.flag_id ? "checked red-hit" : "checked teal-hit";
+          return `<div class="jd-clause ${cls}" data-idx="${idx}">
+            <span class="jd-num">${idx + 1}</span>
+            <span class="jd-text">${esc(c.text)}</span>
+          </div>`;
+        })
+        .join("");
+
+      const notesHtml =
+        notes.length === 0
+          ? `<div style="font-size:12px;color:var(--ink-muted);padding:6px 2px;">点击上方可疑条款排雷！找齐本幕全部 ${total} 处红旗额外奖励【反画饼录音笔】。</div>`
+          : notes
+              .map(
+                (n) => `<div class="note-card" style="background:${n.bg};border-color:${n.bd};">
+                  <div class="note-card-title" style="color:${n.color};">${esc(n.title)}</div>
+                  <div class="note-card-body">${esc(n.body)}</div>
+                </div>`
+              )
+              .join("");
+
+      const canProceed = checked.size > 0;
+      screen.innerHTML = `
+        <div class="card jd-sheet">
+          <div class="jd-top-tags">
+            <span class="badge" style="background:var(--slate);color:#FFFDF8;">JD 排雷</span>
+            <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;">${esc(jd.salary)}</span>
+            <span class="jd-progress">红旗 ${gc.red_flags_found}/${total}</span>
+          </div>
+          <div class="jd-title">${esc(jd.title)}</div>
+          <div class="jd-meta-row">
+            <span class="jd-company">${esc(jd.company)} · ${esc(jd.location)}</span>
+          </div>
+          <div class="divider"></div>
+          <div class="jd-scroll">${clausesHtml}</div>
+        </div>
+        <div class="card jd-notes-panel">
+          <div class="jd-notes-head">
+            <img src="assets/images/icon_flag.svg" alt="" />
+            <span>排雷笔记（每条红旗都是后续面试反杀证据卡！）</span>
+          </div>
+          <div class="jd-notes-scroll" id="jd-notes-scroll">${notesHtml}</div>
+        </div>
+        <button id="act1-next-btn" class="btn-primary teal full-cta" ${canProceed ? "" : "disabled"}>
+          ${canProceed ? "完成排雷 · 进入 HR 沟通" : "先点击上方至少 1 条可疑条款排雷"}
+        </button>
+      `;
+
+      const notesScroll = $("#jd-notes-scroll", screen);
+      notesScroll.scrollTop = notesScroll.scrollHeight;
+
+      screen.querySelectorAll(".jd-clause").forEach((el) => {
+        el.onclick = () => {
+          const idx = Number(el.dataset.idx);
+          if (checked.has(idx)) return;
+          checked.add(idx);
+          const c = jd.clauses[idx];
+          if (c.flag_id) {
+            gc.addEvidence(c.flag_id);
+            gc.recordQuote(c.flag_id, c.text);
+            const info = GD.ALL_RED_FLAGS[c.flag_id];
+            Stamp.show(c.stamp || "红旗预警", "#D63638", 6);
+            Danmaku.push(c.danmaku || "又抓住一条画饼黑话！", "#D63638");
+            notes.push({
+              bg: "var(--red-soft)",
+              bd: "var(--red)",
+              color: "var(--red-dark)",
+              title: `🚩 ${info.title}`,
+              body: info.plain,
+            });
+            if (c.flag_id === "rf_social_ins") {
+              gc.addItem("lawbook");
+              setTimeout(() => Danmaku.push("🎉 发现社保红旗彩蛋！获赠【劳动法小蓝书】", "#7C3AED"), 380);
+            }
+            if (!allBonusGiven && gc.red_flags_found >= total) {
+              allBonusGiven = true;
+              gc.addItem("recorder");
+              gc.applyEffects({ dignity: 10, mind: 8 }, false);
+              setTimeout(() => {
+                Stamp.show("排雷达人", "#C98A09", 7);
+                Danmaku.push("🏆 全红旗揪出！奖励【反画饼录音笔】！", "#C98A09");
+              }, 520);
+            }
+          } else {
+            gc.false_alarms += 1;
+            AM.play("read_fail");
+            gc.applyEffects({ mind: -4 }, true);
+            notes.push({
+              bg: "var(--teal-soft)",
+              bd: "var(--teal)",
+              color: "#125847",
+              title: "✅ 这条其实挺正常",
+              body: c.safe_note || "这是常规描述，别太草木皆兵啦。",
+            });
+          }
+          if (!gc.ending_triggered) draw();
+        };
+      });
+
+      $("#act1-next-btn", screen).onclick = () => {
+        if (!canProceed) return;
+        AM.play("paper");
+        gc.spendLivingCost(68, "精印简历 + 续命美式");
+        if (!gc.ending_triggered) showAct2Screen();
+      };
+    }
+
+    draw();
+  }
+
+  // ========================= SCREEN 3: ACT 2 CHAT & GACHA =========================
+  function showAct2Screen() {
+    currentScreen = "act2";
+    act6ItemCallback = null;
+    gc.setStage(2, "第 2 幕 · 已读与抽卡");
+    renderHud();
+
+    const chat = pickRand(GD.ACT2_CHATS);
+    const log = chat.opening_log.map((m) => Object.assign({}, m));
+    let chatDone = false;
+    let mode = "chat"; // "chat" | "gacha"
+
+    // Gacha state
+    let rerollsLeft = Math.max(0, 3 - gc.countPerk("debuff_reroll_loss"));
+    const maxLocks = 3;
+    const slots = GD.RESUME_SLOTS.map((s) => ({
+      id: s.id,
+      title: s.title,
+      locked: false,
+      current: pickRand(s.pool),
+    }));
+
+    const screen = document.createElement("div");
+    screen.className = "screen act-pad";
+    contentHost.innerHTML = "";
+    contentHost.appendChild(screen);
+
+    Danmaku.push("开销提示：精印简历 + 续命美式", "#D98218");
+
+    function drawChat() {
+      const logHtml = log
+        .map((m) => {
+          if (m.side === "system") return `<div class="chat-sys">${esc(m.text)}</div>`;
+          if (m.side === "me") {
+            return `<div class="chat-row me">
+              ${m.tag ? `<span class="chat-read-tag">${esc(m.tag)}</span>` : ""}
+              <div class="chat-bubble me">${esc(m.text)}</div>
+              <img src="assets/images/player_avatar.svg" alt="" />
+            </div>`;
+          }
+          return `<div class="chat-row hr">
+            <img src="assets/images/hr_smile.svg" alt="" />
+            <div class="chat-bubble hr">${esc(m.text)}</div>
+          </div>`;
+        })
+        .join("");
+
+      const trayHtml = chatDone
+        ? `<button id="act2-to-gacha" class="btn-primary blue full-cta">继续 · 抽取你的 5 词条简历卡</button>`
+        : `<div class="chat-tray-hint">选择你的回复（无剧透标签，凭直觉接招）：</div>
+           ${chat.choices.map((c, idx) => `<button class="chat-choice-btn" data-idx="${idx}">${esc(c.text)}</button>`).join("")}`;
+
+      screen.innerHTML = `
+        <div class="card chat-frame">
+          <div class="chat-head">
+            <img src="assets/images/hr_smile.svg" alt="" />
+            <div class="chat-head-meta">
+              <div class="chat-hr-name">${esc(chat.hr_name)}</div>
+              <div class="chat-company">${esc(gc.current_jd.company)}</div>
+            </div>
+            <span class="badge" style="background:#3B4352;color:#E2E8F0;">在线</span>
+          </div>
+          <div class="chat-scroll" id="chat-scroll">${logHtml}</div>
+          <div class="chat-tray">${trayHtml}</div>
+        </div>
+      `;
+
+      const sc = $("#chat-scroll", screen);
+      sc.scrollTop = sc.scrollHeight;
+
+      if (chatDone) {
+        $("#act2-to-gacha", screen).onclick = () => {
+          AM.play("paper");
+          mode = "gacha";
+          drawGacha();
+        };
+      } else {
+        screen.querySelectorAll(".chat-choice-btn").forEach((btn) => {
+          btn.onclick = () => {
+            const c = chat.choices[Number(btn.dataset.idx)];
+            log.push({ side: "me", text: c.text });
+            const isCounter = !!(c.effects && c.effects.counter);
+            gc.registerComboStep(isCounter);
+            gc.applyEffects(c.effects || {}, true);
+            if (c.item_reward) {
+              gc.addItem(c.item_reward);
+              setTimeout(() => Danmaku.push(`🎁 获得道具【${GD.ITEMS[c.item_reward].name}】！`, GD.ITEMS[c.item_reward].color), 400);
+            }
+            Stamp.show(c.stamp || "已发送", isCounter ? "#D63638" : "#2563EB", isCounter ? 6 : 3);
+            if (c.danmaku) Danmaku.push(c.danmaku, isCounter ? "#D63638" : "#2563EB");
+            log.push({ side: "hr", text: c.reply });
+            chatDone = true;
+            if (!gc.ending_triggered) drawChat();
+          };
+        });
+      }
+    }
+
+    function drawGacha() {
+      const lockedCount = slots.filter((s) => s.locked).length;
+      let buffN = 0;
+      let debuffN = 0;
+      const rowsHtml = slots
+        .map((s, idx) => {
+          const p = GD.PERK_DETAILS[s.current.perk];
+          const isDebuff = p && p.is_debuff;
+          if (isDebuff) debuffN++;
+          else buffN++;
+          const it = s.current.grant_item ? GD.ITEMS[s.current.grant_item] : null;
+          return `<div class="slot-row ${s.locked ? "locked" : isDebuff ? "debuff" : ""}">
+            <div class="slot-left">
+              <div class="slot-title">${esc(s.title)}</div>
+              <div class="slot-text">${esc(s.current.text)}</div>
+              <div class="slot-tags">
+                <span class="badge" style="background:${isDebuff ? "var(--red)" : "var(--teal)"};color:#FFFDF8;">${esc(s.current.perk_label)}</span>
+                ${it ? `<span class="badge" style="background:${it.soft};color:${it.color};border-color:${it.color};">赠 ${esc(it.name)}</span>` : ""}
+              </div>
+            </div>
+            <button class="slot-lock-btn ${s.locked ? "locked" : ""}" data-idx="${idx}">
+              <img src="assets/images/${s.locked ? "icon_lock.svg" : "icon_unlock.svg"}" alt="" />
+              <span>${s.locked ? "已锁" : "锁定"}</span>
+            </button>
+          </div>`;
+        })
+        .join("");
+
+      screen.innerHTML = `
+        <div class="card matcher-card">
+          <div class="matcher-head">
+            <span class="badge" style="background:var(--gold-soft);color:#8E6105;border-color:var(--gold);">纯随机简历词条 · 锁定最多 ${maxLocks} 项</span>
+            <h2>系统自动生成你的「简历人设」</h2>
+            <p>每个词条都会真实影响后续战斗与扣血倍率，看好增益再锁！</p>
+          </div>
+          <div class="matcher-list">${rowsHtml}</div>
+          <div class="summary-bar">
+            <div class="summary-text">当前组合：<span style="color:var(--teal)">+${buffN} 增益</span> / <span style="color:var(--red)">-${debuffN} 负面</span>（已锁 ${lockedCount}/${maxLocks}）</div>
+            <button id="gacha-reroll-btn" ${rerollsLeft <= 0 ? "disabled" : ""} style="padding:7px 11px;font-size:12px;font-weight:700;">
+              <img src="assets/images/icon_refresh.svg" class="btn-icon" style="width:15px;height:15px;" alt="" />
+              <span>刷新(${rerollsLeft})</span>
+            </button>
+          </div>
+          <button id="gacha-confirm-btn" class="btn-primary red full-cta">确认这套人设 · 迎接第 3 幕笔试</button>
+        </div>
+      `;
+
+      screen.querySelectorAll(".slot-lock-btn").forEach((btn) => {
+        btn.onclick = () => {
+          const s = slots[Number(btn.dataset.idx)];
+          if (!s.locked && lockedCount >= maxLocks) {
+            AM.play("read_fail");
+            Danmaku.push(`最多只能锁定 ${maxLocks} 个词条哦！`, "#D98218");
+            return;
+          }
+          AM.play("click");
+          s.locked = !s.locked;
+          drawGacha();
+        };
+      });
+
+      $("#gacha-reroll-btn", screen).onclick = () => {
+        if (rerollsLeft <= 0) return;
+        rerollsLeft -= 1;
+        AM.play("paper");
+        slots.forEach((s, i) => {
+          if (!s.locked) s.current = pickRand(GD.RESUME_SLOTS[i].pool);
+        });
+        Danmaku.push("刷新简历卡！看看这次手气如何", "#2563EB");
+        drawGacha();
+      };
+
+      $("#gacha-confirm-btn", screen).onclick = () => {
+        AM.play("ding");
+        slots.forEach((s) => {
+          gc.addPerk(s.current.perk);
+          if (s.current.grant_item) gc.addItem(s.current.grant_item);
+        });
+        gc.resume_persona = buffN >= 4 ? "天选 anti-PUA 战神" : buffN >= 3 ? "人间清醒求职者" : debuffN >= 4 ? "顶级脆皮打工人" : "努力硬扛打工人";
+        gc.form_completed = true;
+        gc.spendLivingCost(120, "通宵外卖 + 流量包");
+        if (!gc.ending_triggered) showAct3Screen();
+      };
+    }
+
+    drawChat();
+  }
+
+  // ========================= SCREEN 4: ACT 3 TASK =========================
+  function showAct3Screen() {
+    currentScreen = "act3";
+    act6ItemCallback = null;
+    gc.setStage(3, "第 3 幕 · 紧急作业");
+    renderHud();
+
+    const task = pickRand(GD.ACT3_TASKS[gc.track_id]);
+    gc.recordQuote(task.quote_id, task.title);
+    const taskIcons = ["task_grind.svg", "task_watermark.svg", "task_slacker.svg", "task_block.svg"];
+    const taskColors = ["#D63638", "#2563EB", "#1F8A70", "#C98A09"];
+    let chosenResult = null;
+
+    const screen = document.createElement("div");
+    screen.className = "screen task-scroll";
+    contentHost.innerHTML = "";
+    contentHost.appendChild(screen);
+
+    if (task.danmaku) Danmaku.push(task.danmaku, "#D63638");
+
+    function draw() {
+      const stripsHtml = task.choices
+        .map((c, idx) => {
+          const col = taskColors[idx % 4];
+          return `<div class="action-strip ${chosenResult ? "dimmed" : ""}" data-idx="${idx}" style="border-left-color:${col};">
+            <img src="assets/images/${taskIcons[idx % 4]}" alt="" />
+            <div class="action-mid">
+              <div class="action-title-row">
+                <span class="action-title" style="color:${col};">${esc(c.label)}</span>
+              </div>
+              <div class="action-desc">${esc(c.text)}</div>
+            </div>
+          </div>`;
+        })
+        .join("");
+
+      const resultHtml = chosenResult
+        ? `<div class="result-card">
+            <div class="result-title">处理结果：${esc(chosenResult.stamp)}</div>
+            <div class="result-action">你的操作：${esc(chosenResult.label)} — ${esc(chosenResult.text)}</div>
+            <div class="result-body">${esc(chosenResult.result)}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${chosenResult.deltaBadges.map((b) => `<span class="badge" style="background:var(--card-white);border-color:var(--border-dark);">${esc(b)}</span>`).join("")}
+            </div>
+            <button id="act3-next-btn" class="btn-primary teal full-cta">前往第 4 幕 · 业务主管面试</button>
+          </div>`
+        : "";
+
+      screen.innerHTML = `
+        <div class="card task-brief">
+          <div class="task-tags">
+            <span class="badge" style="background:var(--red);color:#FFFDF8;">突发工单</span>
+            <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;">免费劳动预警</span>
+          </div>
+          <div class="task-title">${esc(task.title)}</div>
+          <div class="task-desc">${esc(task.desc)}</div>
+        </div>
+        <div class="strip-list">${stripsHtml}</div>
+        ${resultHtml}
+      `;
+
+      if (!chosenResult) {
+        screen.querySelectorAll(".action-strip").forEach((el) => {
+          el.onclick = () => {
+            const c = task.choices[Number(el.dataset.idx)];
+            const isCounter = !!(c.effects && c.effects.counter);
+            gc.registerComboStep(isCounter);
+            const deltas = gc.applyEffects(c.effects || {}, true);
+            if (c.item_reward) {
+              gc.addItem(c.item_reward);
+              setTimeout(() => Danmaku.push(`🎁 获赠道具【${GD.ITEMS[c.item_reward].name}】！`, GD.ITEMS[c.item_reward].color), 380);
+            }
+            Stamp.show(c.stamp, isCounter ? "#D63638" : "#2563EB", isCounter ? 7 : 4);
+            chosenResult = {
+              stamp: c.stamp,
+              label: c.label,
+              text: c.text,
+              result: c.result,
+              deltaBadges: gc.formatDeltas(deltas),
+            };
+            if (!gc.ending_triggered) draw();
+          };
+        });
+      } else {
+        $("#act3-next-btn", screen).onclick = () => {
+          AM.play("paper");
+          gc.spendLivingCost(85, "跨城地铁 + 迟到打车");
+          if (!gc.ending_triggered) showAct45Screen(4);
+        };
+      }
+    }
+
+    draw();
+  }
+
+  // ========================= SCREEN 5: ACT 4 & ACT 5 INTERVIEW =========================
+  function showAct45Screen(actNum) {
+    currentScreen = actNum === 4 ? "act4" : "act5";
+    act6ItemCallback = null;
+    gc.setStage(actNum, actNum === 4 ? "第 4 幕 · 业务面试" : "第 5 幕 · 王总终面");
+    renderHud();
+
+    let questions = [];
+    if (actNum === 4) {
+      const trackPool = GD.INTERVIEW_QUESTIONS[`act4_${gc.track_id}`] || [];
+      const shared = shuffle(GD.INTERVIEW_QUESTIONS.act4_shared).slice(0, 2);
+      questions = shuffle([pickRand(trackPool), ...shared].filter(Boolean));
+    } else {
+      questions = shuffle(GD.INTERVIEW_QUESTIONS.act5_boss).slice(0, 3);
+    }
+
+    let qIdx = 0;
+    let currentMood = questions[0]?.mood || "neutral";
+    let spokenLine = "";
+    let replyText = "";
+    let answered = false;
+    let twistShown = false;
+    let inTwist = false;
+    let twistEvent = null;
+    let twistDone = false;
+    let twistResult = null;
+
+    const screen = document.createElement("div");
+    screen.className = "screen interview-scroll";
+    contentHost.innerHTML = "";
+    contentHost.appendChild(screen);
+
+    function avatarFile(who, mood) {
+      if (who === "boss") {
+        if (mood === "angry") return "assets/images/boss_angry.svg";
+        if (mood === "confused" || mood === "shock") return "assets/images/boss_confused.svg";
+        return "assets/images/boss_smug.svg";
+      }
+      if (mood === "frown") return "assets/images/lead_frown.svg";
+      if (mood === "shock") return "assets/images/lead_shock.svg";
+      return "assets/images/lead_neutral.svg";
+    }
+
+    function draw() {
+      if (inTwist && twistEvent) {
+        const choicesHtml = twistEvent.choices
+          .map(
+            (c, idx) => `<div class="action-strip ${twistDone ? "dimmed" : ""}" data-tidx="${idx}" style="border-left-color:${idx === 0 ? "#2563EB" : "#D98218"};">
+              <div class="action-mid">
+                <div class="action-title" style="color:${idx === 0 ? "#2563EB" : "#D98218"};">${esc(c.label)}</div>
+                <div class="action-desc">${esc(c.text)}</div>
+              </div>
+            </div>`
+          )
+          .join("");
+        screen.innerHTML = `
+          <div class="card task-brief" style="border-color:var(--gold);">
+            <div class="task-tags">
+              <span class="badge" style="background:var(--gold);color:#FFFDF8;">突发插曲</span>
+            </div>
+            <div class="task-title">${esc(twistEvent.title)}</div>
+            <div class="task-desc">${esc(twistEvent.desc)}</div>
+          </div>
+          <div class="strip-list">${choicesHtml}</div>
+          ${twistDone && twistResult ? `<div class="result-card">
+            <div class="result-title">${esc(twistResult.stamp)}</div>
+            <div class="result-body">${esc(twistResult.result)}</div>
+            <button id="twist-next-btn" class="btn-primary blue full-cta">继续王总面试</button>
+          </div>` : ""}
+        `;
+        if (!twistDone) {
+          screen.querySelectorAll(".action-strip").forEach((el) => {
+            el.onclick = () => {
+              const c = twistEvent.choices[Number(el.dataset.tidx)];
+              gc.applyEffects(c.effects || {}, true);
+              if (c.item_reward) {
+                gc.addItem(c.item_reward);
+                setTimeout(() => Danmaku.push(`🎁 获得道具【${GD.ITEMS[c.item_reward].name}】！`, GD.ITEMS[c.item_reward].color), 350);
+              }
+              Stamp.show(c.stamp, "#C98A09", 5);
+              twistResult = c;
+              twistDone = true;
+              if (!gc.ending_triggered) draw();
+            };
+          });
+        } else {
+          $("#twist-next-btn", screen).onclick = () => {
+            AM.play("paper");
+            inTwist = false;
+            qIdx += 1;
+            answered = false;
+            spokenLine = "";
+            replyText = "";
+            currentMood = questions[qIdx]?.mood || "smug";
+            draw();
+          };
+        }
+        return;
+      }
+
+      const q = questions[qIdx];
+      gc.recordQuote(q.quote_id, q.question);
+      const evCount = gc.getUnusedEvidenceCount();
+
+      let inputHtml = "";
+      if (actNum === 4) {
+        inputHtml = `<div class="stance-grid">
+          ${q.stances
+            .map(
+              (st, idx) => `<div class="stance-card ${answered ? "dimmed" : ""}" data-sidx="${idx}">
+                <img src="assets/images/stance_${esc(st.stance)}.svg" alt="${esc(st.caption)}" />
+                <strong style="font-size:13px;">${esc(st.caption)}</strong>
+                <span class="stance-sub">点击表态</span>
+              </div>`
+            )
+            .join("")}
+        </div>`;
+      } else {
+        inputHtml = `<div class="strip-list">
+          ${q.choices
+            .map(
+              (c, idx) => `<div class="action-strip ${answered ? "dimmed" : ""}" data-cidx="${idx}" style="border-left-color:${idx === 0 ? "#D63638" : idx === 1 ? "#1F8A70" : "#2563EB"};">
+                <div class="action-mid">
+                  <div class="action-desc" style="font-size:14px;font-weight:700;color:var(--ink);">${esc(c.text)}</div>
+                </div>
+              </div>`
+            )
+            .join("")}
+        </div>`;
+      }
+
+      const evBtnHtml =
+        q.evidence_choice && evCount > 0 && !answered
+          ? `<button id="iv-ev-btn" class="evidence-btn">
+              <img src="assets/images/stance_evidence.svg" class="btn-icon" style="width:22px;height:22px;" alt="" />
+              <span>甩出 JD 截图证据反杀（剩余 ${evCount} 张）</span>
+            </button>`
+          : "";
+
+      const nextLabel =
+        qIdx + 1 < questions.length
+          ? "下一题"
+          : actNum === 4
+          ? "通过业务面 · 前往王总终面"
+          : "进入终局 · 第 6 幕 HR 谈薪战";
+
+      screen.innerHTML = `
+        <div class="card interviewer-card">
+          <div class="avatar-card ${answered ? "bounce" : ""}">
+            <img src="${avatarFile(q.who, currentMood)}" alt="" />
+            <div class="avatar-name">${esc(q.speaker_title)}</div>
+          </div>
+          <div class="interviewer-info">
+            <span class="typing-lbl">第 ${qIdx + 1}/${questions.length} 题</span>
+            <div class="question-lbl">${esc(q.question)}</div>
+            <div class="vibe-box">${esc(q.vibe)}</div>
+          </div>
+        </div>
+        ${spokenLine ? `<div class="spoken-box"><img src="assets/images/player_avatar.svg" alt="" /><span>${esc(spokenLine)}</span></div>` : ""}
+        ${replyText ? `<div class="reply-box">${esc(replyText)}</div>` : ""}
+        <div class="card input-area-card">
+          ${inputHtml}
+          ${evBtnHtml}
+          ${answered ? `<button id="iv-next-btn" class="btn-primary red full-cta">${nextLabel}</button>` : ""}
+        </div>
+      `;
+
+      if (!answered) {
+        if (q.danmaku) Danmaku.pushMany(q.danmaku, "#2563EB");
+
+        screen.querySelectorAll(".stance-card").forEach((el) => {
+          el.onclick = () => {
+            const st = q.stances[Number(el.dataset.sidx)];
+            handleAnswer(st.spoken, st.effects, st.mood, st.stamp, st.reply, st.item_reward);
+          };
+        });
+        screen.querySelectorAll(".action-strip[data-cidx]").forEach((el) => {
+          el.onclick = () => {
+            const c = q.choices[Number(el.dataset.cidx)];
+            handleAnswer(c.text, c.effects, c.mood, c.stamp, c.reply, c.item_reward);
+          };
+        });
+        const evBtn = $("#iv-ev-btn", screen);
+        if (evBtn) {
+          evBtn.onclick = () => {
+            const used = gc.consumeOneEvidence();
+            if (!used) return;
+            const ec = q.evidence_choice;
+            handleAnswer(ec.spoken || ec.text, ec.effects, ec.mood, ec.stamp, ec.reply, null);
+          };
+        }
+      } else {
+        $("#iv-next-btn", screen).onclick = () => {
+          AM.play("paper");
+          if (actNum === 5 && qIdx === 1 && !twistShown) {
+            twistShown = true;
+            twistEvent = pickRand(GD.TWIST_EVENTS);
+            inTwist = true;
+            if (twistEvent.danmaku) Danmaku.pushMany(twistEvent.danmaku, "#C98A09");
+            draw();
+            return;
+          }
+          if (qIdx + 1 < questions.length) {
+            qIdx += 1;
+            answered = false;
+            spokenLine = "";
+            replyText = "";
+            currentMood = questions[qIdx].mood;
+            draw();
+          } else if (actNum === 4) {
+            gc.spendLivingCost(60, "楼下咖啡馆干等两小时");
+            if (!gc.ending_triggered) showAct45Screen(5);
+          } else {
+            showAct6Screen();
+          }
+        };
+      }
+    }
+
+    function handleAnswer(spoken, effects, mood, stampTxt, reply, itemReward) {
+      spokenLine = spoken;
+      currentMood = mood || currentMood;
+      replyText = reply || "";
+      const isCounter = !!(effects && effects.counter);
+      gc.registerComboStep(isCounter);
+      gc.applyEffects(effects || {}, true);
+      if (itemReward) {
+        gc.addItem(itemReward);
+        setTimeout(() => Danmaku.push(`🎁 获赠道具【${GD.ITEMS[itemReward].name}】！`, GD.ITEMS[itemReward].color), 380);
+      }
+      Stamp.show(stampTxt || "已回应", isCounter ? "#D63638" : "#2563EB", isCounter ? 7 : 4);
+      answered = true;
+      if (!gc.ending_triggered) draw();
+    }
+
+    draw();
+  }
+
+  // ========================= SCREEN 6: ACT 6 HR NEGOTIATION =========================
+  function showAct6Screen() {
+    currentScreen = "act6";
+    gc.setStage(6, "第 6 幕 · HR 谈薪战");
+    renderHud();
+
+    const track = gc.getTrack();
+    const maxRounds = 5;
+    let round = 1;
+    const maxPieHp = 210 + gc.countPerk("debuff_pie_shield") * 40;
+    let pieHp = maxPieHp;
+
+    let salBase = track.base_salary;
+    const remain = Math.max(1000, gc.promised_salary - salBase);
+    let salPerf = Math.floor(remain * 0.45);
+    let salAllow = Math.floor(remain * 0.25);
+    let salPie = remain - salPerf - salAllow;
+
+    function calcNegotiated() {
+      return Math.max(2500, salBase + Math.floor(salPerf * 0.55) + Math.floor(salAllow * 0.45));
+    }
+    gc.negotiated_salary = calcNegotiated();
+
+    const deck = shuffle(GD.BOSS_ATTACKS);
+    let curAtk = deck[0];
+    gc.recordQuote(curAtk.quote_id, `${curAtk.title}：${curAtk.line}`);
+    let battleLog = `开局宣战！标称 ${fmtMoney(gc.promised_salary)}，实测底薪仅 ${fmtMoney(salBase)}。出牌击碎 HR 的画饼护盾吧！`;
+    let battleEnded = false;
+
+    const screen = document.createElement("div");
+    screen.className = "screen act6-scroll";
+    contentHost.innerHTML = "";
+    contentHost.appendChild(screen);
+
+    Danmaku.pushMany(curAtk.danmaku || [], "#D63638");
+
+    function hrMoodImg() {
+      const ratio = pieHp / maxPieHp;
+      if (pieHp <= 0) return "assets/images/hr_broken.svg";
+      if (ratio < 0.35) return "assets/images/hr_panic.svg";
+      if (ratio < 0.7) return "assets/images/hr_sweat.svg";
+      return "assets/images/hr_smile.svg";
+    }
+
+    function finishVictory() {
+      battleEnded = true;
+      gc.hr_shield_broken = true;
+      gc.negotiated_salary = calcNegotiated();
+      gc.applyEffects({ offer: 30, mind: 15, dignity: 12 }, false);
+      AM.play("shatter");
+      setTimeout(() => AM.play("victory"), 260);
+      Stamp.show("护盾碎裂", "#C98A09", 10);
+      Danmaku.push("🎉 画饼护盾彻底粉碎！HR 开始擦冷汗了！", "#C98A09");
+      battleLog = "你彻底打穿了 HR 的画饼护盾！点击下方查看你的最终战报。";
+      draw();
+    }
+
+    // Hook for using props inside Act 6
+    act6ItemCallback = (res) => {
+      if (battleEnded) return;
+      if (res.pie_dmg > 0) {
+        pieHp = Math.max(0, pieHp - res.pie_dmg);
+        const gain = res.salary_gain || 0;
+        const conv = Math.min(salPie, Math.floor(gain * 0.75));
+        const pDrop = Math.min(salPerf, Math.floor(gain * 0.25));
+        salPie -= conv;
+        salPerf -= pDrop;
+        salBase += conv + pDrop;
+        gc.negotiated_salary = calcNegotiated();
+        battleLog = `道具暴击！削减画饼盾 ${res.pie_dmg} 点，底薪抬升 +${fmtMoney(conv + pDrop)}。`;
+        if (pieHp <= 0) {
+          finishVictory();
+          return;
+        }
+      }
+      draw();
+    };
+
+    function playCard(dmg, gain, digDelta, mindDelta, isCounter, stampTxt, lineTxt, consumeEv) {
+      if (battleEnded) return;
+      if (consumeEv) {
+        const ev = gc.consumeOneEvidence();
+        if (!ev) return;
+      }
+      const combo = gc.registerComboStep(isCounter);
+      const comboBonus = combo >= 2 ? 5 + gc.countPerk("perk_combo_double") * 3 : 0;
+      const perkDmg = gc.countPerk("perk_pie_dmg") * 3;
+      const perkGain = gc.countPerk("perk_salary_boost") * 200;
+      const salCut = gc.countPerk("debuff_salary_cut") * 250;
+
+      const finalDmg = dmg + comboBonus + perkDmg;
+      const finalGain = Math.max(100, gain + perkGain - salCut);
+
+      pieHp = Math.max(0, pieHp - finalDmg);
+      const conv = Math.min(salPie, Math.floor(finalGain * 0.75));
+      const pDrop = Math.min(salPerf, Math.floor(finalGain * 0.25));
+      salPie -= conv;
+      salPerf -= pDrop;
+      salBase += conv + pDrop;
+      gc.negotiated_salary = calcNegotiated();
+
+      gc.applyEffects({ dignity: digDelta, mind: mindDelta }, false);
+      Stamp.show(stampTxt, isCounter ? "#D63638" : "#2563EB", isCounter ? 7 : 4);
+      Danmaku.push(lineTxt, "#2563EB");
+
+      if (pieHp <= 0) {
+        finishVictory();
+        return;
+      }
+
+      // Boss counterattack
+      const atk = curAtk;
+      const actualCut = Math.min(atk.salary_cut, Math.max(0, salBase - 3000));
+      salBase -= actualCut;
+      salPie += Math.floor(actualCut * 0.7);
+      gc.negotiated_salary = calcNegotiated();
+      gc.applyEffects({ mind: -atk.mind_dmg, dignity: -atk.dignity_dmg }, true);
+      battleLog = `你造成 ${finalDmg} 破盾${comboBonus > 0 ? `（含连击+${comboBonus}）` : ""}、抬薪 +${fmtMoney(conv + pDrop)}！HR 反击「${atk.title}」压回底薪 -${fmtMoney(actualCut)}。`;
+
+      if (gc.ending_triggered) return;
+
+      if (round >= maxRounds) {
+        battleEnded = true;
+        battleLog += " 谈薪回合结束，点击下方结算结局！";
+        draw();
+        return;
+      }
+      round += 1;
+      curAtk = deck[(round - 1) % deck.length];
+      gc.recordQuote(curAtk.quote_id, `${curAtk.title}：${curAtk.line}`);
+      Danmaku.pushMany(curAtk.danmaku || [], "#D63638");
+      draw();
+    }
+
+    function draw() {
+      const hpPct = clamp((pieHp / maxPieHp) * 100, 0, 100);
+      const totalSal = Math.max(1, salBase + salPerf + salAllow + salPie);
+      const unusedEv = gc.evidence_list.filter((e) => !e.used);
+      const visibleEv = unusedEv.slice(0, 2);
+
+      const negCardsHtml = GD.NEGOTIATION_CARDS.map(
+        (c, idx) => `<button class="neg-card-btn" data-nidx="${idx}" ${battleEnded ? "disabled" : ""}>
+          <span class="neg-name">${esc(c.name)}</span>
+          <span style="font-size:11px;color:var(--ink-soft);">${esc(c.desc)}</span>
+          <span style="font-size:11px;font-weight:700;color:var(--red-dark);">破盾 ${c.pie_dmg} · 涨薪 +¥${c.salary_gain}</span>
+        </button>`
+      ).join("");
+
+      const evCardsHtml = visibleEv
+        .map(
+          (e) => `<button class="neg-card-btn ev" data-ev="1" ${battleEnded ? "disabled" : ""}>
+            <span class="neg-name">🚩 证据：${esc(e.title)}</span>
+            <span style="font-size:11px;">当场甩出 JD 截图，破盾 36 · 涨薪 +¥1600！</span>
+          </button>`
+        )
+        .join("");
+
+      const reserveNote = unusedEv.length > 2 ? `<div class="ev-reserve-note">还有 ${unusedEv.length - 2} 张备用证据卡将在你打出上方证据后自动补位</div>` : "";
+
+      screen.innerHTML = `
+        <div class="card boss-card">
+          <div class="avatar-card">
+            <img src="${hrMoodImg()}" alt="" />
+            <div class="avatar-name">HR 总监 · 终局战</div>
+          </div>
+          <div class="boss-right">
+            <div class="boss-head">
+              <span class="boss-round">回合 ${round}/${maxRounds}</span>
+              <span class="next-atk-lbl">将出：${esc(curAtk.title)}</span>
+            </div>
+            <div class="pie-lbl">画饼护盾 ${pieHp}/${maxPieHp}</div>
+            <div class="pie-bar-bg"><div class="pie-bar-fill" style="width:${hpPct}%"></div></div>
+            <div class="boss-speech">
+              <div class="boss-speech-title">「${esc(curAtk.title)}」</div>
+              <div class="boss-speech-line">${esc(curAtk.line)}</div>
+            </div>
+          </div>
+        </div>
+        <div class="sal-card">
+          <div class="sal-total">预估稳拿月薪：${fmtMoney(gc.negotiated_salary)}（标称 ${fmtMoney(gc.promised_salary)}）</div>
+          <div class="sal-bar">
+            <div class="sal-seg base" style="flex-grow:${Math.max(1, (salBase / totalSal) * 100)}"></div>
+            <div class="sal-seg perf" style="flex-grow:${Math.max(0, (salPerf / totalSal) * 100)}"></div>
+            <div class="sal-seg allow" style="flex-grow:${Math.max(0, (salAllow / totalSal) * 100)}"></div>
+            <div class="sal-seg pie" style="flex-grow:${Math.max(0, (salPie / totalSal) * 100)}"></div>
+          </div>
+          <div class="sal-legend">底薪 ${fmtMoney(salBase)} · 绩效 ${fmtMoney(salPerf)} · 补贴 ${fmtMoney(salAllow)} · 画饼 ${fmtMoney(salPie)}</div>
+        </div>
+        <div class="battle-log">${esc(battleLog)}</div>
+        ${battleEnded
+          ? `<button id="act6-finish-btn" class="btn-primary gold full-cta">查看最终求职战报</button>`
+          : `<div class="cards-grid">${negCardsHtml}${evCardsHtml}${reserveNote}</div>
+             <button id="act6-retreat-btn" class="retreat-btn">体面撤退（保住尊严与头发，直接触发撤退结局）</button>`}
+      `;
+
+      if (battleEnded) {
+        $("#act6-finish-btn", screen).onclick = () => {
+          AM.play("paper");
+          showEndingScreen(gc.resolveFinalEnding(false));
+        };
+      } else {
+        screen.querySelectorAll("button[data-nidx]").forEach((btn) => {
+          btn.onclick = () => {
+            const c = GD.NEGOTIATION_CARDS[Number(btn.dataset.nidx)];
+            if (c.id === "calc_hourly") gc.used_calc_hourly = true;
+            const line = pickRand(c.lines || [c.desc]);
+            playCard(c.pie_dmg, c.salary_gain, c.dignity_delta, c.mind_delta, !!c.counter, c.stamp, line, false);
+          };
+        });
+        screen.querySelectorAll("button[data-ev]").forEach((btn) => {
+          btn.onclick = () => {
+            playCard(36, 1600, 12, 8, true, "铁证暴击", "「这是你们 JD 原文截图，麻烦按这个兑现！」", true);
+          };
+        });
+        $("#act6-retreat-btn", screen).onclick = () => {
+          AM.play("paper");
+          showEndingScreen(gc.resolveFinalEnding(true));
+        };
+      }
+    }
+
+    draw();
+  }
+
+  // ========================= SCREEN 7: ENDING =========================
+  function showEndingScreen(endingId) {
+    currentScreen = "ending";
+    act6ItemCallback = null;
+    closeAllModals();
+    setChromeVisible(false);
+    Danmaku.clear();
+
+    const end = GD.ENDINGS[endingId] || GD.ENDINGS.barely_landed;
+    const isNew = SM.unlockEnding(end.id);
+    SM.recordRun(gc.negotiated_salary, gc.red_flags_found, gc.counters_count);
+    const track = gc.getTrack();
+    const totalEndings = Object.keys(GD.ENDINGS).length;
+    const totalFlags = Object.keys(GD.ALL_RED_FLAGS).length;
+
+    const screen = document.createElement("div");
+    screen.className = "screen ending-scroll";
+    screen.innerHTML = `
+      <div class="poster" style="border-color:${end.color};">
+        <div class="poster-tags">
+          <span class="badge" style="background:${end.color};color:#FFFDF8;">${esc(end.tag)}</span>
+          ${isNew ? `<span class="badge" style="background:var(--gold);color:#FFFDF8;">NEW 新结局</span>` : ""}
+        </div>
+        <div class="poster-head">
+          <div class="poster-head-left">
+            <div class="poster-title" style="color:${end.color};">${esc(end.title)}</div>
+            <div class="poster-meta">${esc(track.name)} · ${esc(gc.resume_persona || "求职幸存者")}\n累计转场开销：${fmtMoney(gc.living_cost_total)}</div>
+          </div>
+          <div class="poster-stamp" style="border-color:${end.color};color:${end.color};">
+            <div class="poster-rank">${esc(end.rank)}</div>
+            <div class="poster-stamp-txt">${esc(end.stamp)}</div>
+          </div>
+        </div>
+        <div class="poster-epi">${esc(end.epilogue)}</div>
+        <div class="metrics-grid">
+          <div class="metric-chip">
+            <div class="metric-lbl">稳拿预估月薪</div>
+            <div class="metric-val" style="color:var(--teal);">${fmtMoney(gc.negotiated_salary)}</div>
+          </div>
+          <div class="metric-chip">
+            <div class="metric-lbl">揪出红旗</div>
+            <div class="metric-val" style="color:var(--red);">${gc.red_flags_found} 条</div>
+          </div>
+          <div class="metric-chip">
+            <div class="metric-lbl">反杀次数</div>
+            <div class="metric-val" style="color:var(--blue);">${gc.counters_count} 次</div>
+          </div>
+          <div class="metric-chip">
+            <div class="metric-lbl">最高连击</div>
+            <div class="metric-val" style="color:var(--gold);">x${gc.max_combo}</div>
+          </div>
+        </div>
+        <div class="quote-box">
+          <div class="quote-lbl">本局最离谱金句</div>
+          <div class="quote-txt">「${esc(gc.most_absurd_quote)}」</div>
+        </div>
+        <div class="poster-prog">图鉴进度：结局 ${SM.data.endings_unlocked.length}/${totalEndings} · 红旗 ${SM.data.red_flags_unlocked.length}/${totalFlags} · 已玩 ${SM.data.total_runs} 局</div>
+        <div class="poster-btn-row">
+          <button id="end-copy-btn">复制战报</button>
+          <button id="end-codex-btn">打开图鉴</button>
+          <button id="end-home-btn">回首页</button>
+        </div>
+        <button id="end-replay-btn" class="btn-primary red full-cta">再来一局 · 刷全结局</button>
+      </div>
+    `;
+    contentHost.innerHTML = "";
+    contentHost.appendChild(screen);
+
+    $("#end-copy-btn", screen).onclick = () => {
+      AM.play("click");
+      const txt = `《已读不回：求职大冒险》战报\n结局：【${end.rank}】${end.title}\n赛道：${track.name}\n稳拿月薪：${fmtMoney(gc.negotiated_salary)}\n揪出红旗：${gc.red_flags_found} 条 | 反杀：${gc.counters_count} 次 | 最高连击：x${gc.max_combo}\n最离谱金句：「${gc.most_absurd_quote}」`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(
+          () => Stamp.show("已复制战报", "#1F8A70", 0),
+          () => fallbackCopy(txt)
+        );
+      } else {
+        fallbackCopy(txt);
+      }
+    };
+
+    function fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        Stamp.show("已复制战报", "#1F8A70", 0);
+      } catch (e) {
+        Stamp.show("请手动截图", "#D98218", 0);
+      }
+      ta.remove();
+    }
+
+    $("#end-codex-btn", screen).onclick = () => {
+      AM.play("click");
+      openCodexModal();
+    };
+    $("#end-home-btn", screen).onclick = () => {
+      AM.play("click");
+      showTitleScreen();
+    };
+    $("#end-replay-btn", screen).onclick = () => {
+      AM.play("paper");
+      gc.startNewRun(gc.track_id);
+      showAct1Screen();
+    };
+  }
+
+  // ========================= BOOT =========================
+  showTitleScreen();
+})();
