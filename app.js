@@ -916,17 +916,30 @@
       const clausesHtml = jd.clauses
         .map((c, idx) => {
           let cls = "";
-          if (checked.has(idx)) cls = c.flag_id ? "checked red-hit" : "checked teal-hit";
+          let slotTxt = "待查";
+          let slotStyle = "background:#F3EFE6;color:var(--ink-muted);border-color:var(--border);";
+          if (checked.has(idx)) {
+            if (c.flag_id) {
+              cls = "checked red-hit";
+              slotTxt = `× ${c.stamp || "画饼预警"}`;
+              slotStyle = "background:var(--red);color:#FFFDF8;border-color:transparent;";
+            } else {
+              cls = "checked teal-hit";
+              slotTxt = "✓ 正常";
+              slotStyle = "background:var(--teal);color:#FFFDF8;border-color:transparent;";
+            }
+          }
           return `<div class="jd-clause ${cls}" data-idx="${idx}">
-            <span class="jd-num">${idx + 1}</span>
+            <span class="jd-num">${idx + 1}.</span>
             <span class="jd-text">${esc(c.text)}</span>
+            <span class="badge" style="flex-shrink:0;font-size:10px;${slotStyle}">${esc(slotTxt)}</span>
           </div>`;
         })
         .join("");
 
       const notesHtml =
         notes.length === 0
-          ? `<div style="font-size:12px;color:var(--ink-muted);padding:6px 2px;">点击上方可疑条款排雷！找齐本幕全部 ${total} 处红旗额外奖励【反画饼录音笔】。</div>`
+          ? `<div style="font-size:12px;color:var(--ink-muted);padding:6px 2px;">直接点上方招聘条款盖章（共 ${total} 个天坑，混着 2 句正常描述）。</div>`
           : notes
               .map(
                 (n) => `<div class="note-card" style="background:${n.bg};border-color:${n.bd};">
@@ -936,17 +949,24 @@
               )
               .join("");
 
-      const canProceed = checked.size > 0;
+      const submitText = allBonusGiven
+        ? "排雷满分！投递简历去反杀  →"
+        : "看完了，先投一份简历  →";
+      const submitStyle = allBonusGiven
+        ? "background:var(--red);border-color:var(--red-dark);color:#FFFDF8;"
+        : "background:var(--teal);border-color:#166B56;color:#FFFDF8;";
+
       screen.innerHTML = `
         <div class="card jd-sheet">
           <div class="jd-top-tags">
-            <span class="badge" style="background:var(--slate);color:#FFFDF8;">JD 排雷</span>
-            <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;">${esc(jd.salary)}</span>
-            <span class="jd-progress">红旗 ${gc.red_flags_found}/${total}</span>
+            <span class="badge" style="background:var(--slate);color:#FFFDF8;">招聘启事原件</span>
+            <span class="badge" style="background:var(--red-soft);color:var(--red-dark);border-color:var(--red);">划出坑点盖章</span>
+            <span class="jd-progress">已抓红旗 ${gc.red_flags_found} / ${total}</span>
           </div>
           <div class="jd-title">${esc(jd.title)}</div>
           <div class="jd-meta-row">
-            <span class="jd-company">${esc(jd.company)} · ${esc(jd.location)}</span>
+            <span class="jd-company">${esc(jd.company)}</span>
+            <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;border-color:var(--amber);">${esc(jd.salary)}</span>
           </div>
           <div class="divider"></div>
           <div class="jd-scroll">${clausesHtml}</div>
@@ -954,17 +974,15 @@
         <div class="card jd-notes-panel">
           <div class="jd-notes-head">
             <img src="assets/images/icon_flag.svg" alt="" />
-            <span>排雷笔记（每条红旗都是后续面试反杀证据卡！）</span>
+            <span>大白话翻译板（最新置顶）</span>
           </div>
           <div class="jd-notes-scroll" id="jd-notes-scroll">${notesHtml}</div>
         </div>
-        <button id="act1-next-btn" class="btn-primary teal full-cta" ${canProceed ? "" : "disabled"}>
-          ${canProceed ? "完成排雷 · 进入 HR 沟通" : "先点击上方至少 1 条可疑条款排雷"}
-        </button>
+        <button id="act1-next-btn" class="btn-primary full-cta" style="${submitStyle}">${submitText}</button>
       `;
 
       const notesScroll = $("#jd-notes-scroll", screen);
-      notesScroll.scrollTop = notesScroll.scrollHeight;
+      notesScroll.scrollTop = 0;
 
       screen.querySelectorAll(".jd-clause").forEach((el) => {
         el.onclick = () => {
@@ -973,49 +991,68 @@
           checked.add(idx);
           const c = jd.clauses[idx];
           if (c.flag_id) {
+            const stampTxt = c.stamp || "画饼预警";
+            const info = GD.ALL_RED_FLAGS[c.flag_id];
             gc.addEvidence(c.flag_id);
             gc.recordQuote(c.flag_id, c.text);
-            const info = GD.ALL_RED_FLAGS[c.flag_id];
-            Stamp.show(c.stamp || "红旗预警", "#D63638", 6);
-            Danmaku.push(c.danmaku || "又抓住一条画饼黑话！", "#D63638");
-            notes.push({
+            gc.applyEffects({ mind: 5, dignity: 4 }, false);
+            Stamp.show(stampTxt, "#D63638", 6);
+            Danmaku.push(c.danmaku || "快跑别回头！", "#353C49");
+            notes.unshift({
               bg: "var(--red-soft)",
               bd: "var(--red)",
               color: "var(--red-dark)",
-              title: `🚩 ${info.title}`,
-              body: info.plain,
+              title: `${stampTxt} · ${info.title}`,
+              body: `大白话：${info.plain}`,
             });
             if (c.flag_id === "rf_social_ins") {
               gc.addItem("lawbook");
-              setTimeout(() => Danmaku.push("🎉 发现社保红旗彩蛋！获赠【劳动法小蓝书】", "#7C3AED"), 380);
+              AM.play("coin");
+              notes.unshift({
+                bg: "#F3E8FF",
+                bd: "#7C3AED",
+                color: "#5B21B6",
+                title: "隐藏彩蛋 · 法条护体！",
+                body: "识破社保违规条款！额外获得【劳动法小蓝书】。",
+              });
+              Danmaku.push("法务震怒！掉落【劳动法小蓝书】", "#7C3AED");
             }
             if (!allBonusGiven && gc.red_flags_found >= total) {
               allBonusGiven = true;
+              AM.play("coin");
               gc.addItem("recorder");
-              gc.applyEffects({ dignity: 10, mind: 8 }, false);
-              setTimeout(() => {
-                Stamp.show("排雷达人", "#C98A09", 7);
-                Danmaku.push("🏆 全红旗揪出！奖励【反画饼录音笔】！", "#C98A09");
-              }, 520);
+              gc.applyEffects({ dignity: 11, mind: 9 }, false);
+              notes.unshift({
+                bg: "var(--gold-soft)",
+                bd: "var(--gold)",
+                color: "#8E6105",
+                title: "火眼金睛！",
+                body: "全部揪出！奖励【反画饼录音笔】与尊严 +11。",
+              });
+              Danmaku.push("全排雷完成！奖励录音笔", "#C98A09");
             }
           } else {
             gc.false_alarms += 1;
-            AM.play("read_fail");
-            gc.applyEffects({ mind: -4 }, true);
-            notes.push({
+            AM.play("read_fail", 0.0);
+            const penalty = gc.false_alarms >= 2
+              ? { mind: -15, dignity: -10, money: -260 }
+              : { mind: -11, dignity: -8, offer: -6 };
+            gc.applyEffects(penalty, true);
+            Stamp.show(gc.false_alarms === 1 ? "误伤福利!" : `草木皆兵 x${gc.false_alarms}!`, "#1F8A70", 5);
+            notes.unshift({
               bg: "var(--teal-soft)",
               bd: "var(--teal)",
               color: "#125847",
-              title: "✅ 这条其实挺正常",
-              body: c.safe_note || "这是常规描述，别太草木皆兵啦。",
+              title: `误报 #${gc.false_alarms} · 乱点扣分!`,
+              body: `${c.safe_note || "这是常规描述。"}（别盲点！）`,
             });
+            Danmaku.push("误伤正常福利！心态尊严大幅下跌", "#1F8A70");
           }
           if (!gc.ending_triggered) preserveScroll(screen, draw, [".jd-scroll"]);
         };
       });
 
       $("#act1-next-btn", screen).onclick = () => {
-        if (!canProceed) return;
         AM.play("paper");
         gc.spendLivingCost(68, "精印简历 + 续命美式");
         if (!gc.ending_triggered) showAct2Screen();
@@ -1033,13 +1070,18 @@
     renderHud();
 
     const chat = pickRand(GD.ACT2_CHATS);
-    const log = chat.opening_log.map((m) => Object.assign({}, m));
+    const shuffledChoices = shuffle((chat.choices || []).slice());
+    const log = [];
+    let introReady = false;
+    let choiceLocked = false;
     let chatDone = false;
     let mode = "chat"; // "chat" | "gacha"
 
     // Gacha state
-    let rerollsLeft = Math.max(0, 3 - gc.countPerk("debuff_reroll_loss"));
+    const maxRerolls = Math.max(0, 3 - gc.countPerk("debuff_reroll_loss"));
+    let rerollsLeft = maxRerolls;
     const maxLocks = 3;
+    let submitted = false;
     const slots = GD.RESUME_SLOTS.map((s) => ({
       id: s.id,
       title: s.title,
@@ -1053,6 +1095,21 @@
     contentHost.appendChild(screen);
 
     Danmaku.push("开销提示：精印简历 + 续命美式", "#D98218");
+
+    function calcPersona(perkIds) {
+      let pieN = 0, guardN = 0, salN = 0, debuffN = 0;
+      for (const p of perkIds) {
+        if (String(p).startsWith("debuff_")) debuffN++;
+        else if (p === "perk_pie_dmg" || p === "perk_combo_double") pieN++;
+        else if (p === "perk_mind_guard" || p === "perk_dignity_guard") guardN++;
+        else if (p === "perk_salary_boost" || p === "perk_living_discount") salN++;
+      }
+      if (debuffN >= 3) return "天选冤种体质";
+      if (pieN >= 2) return "谈薪破盾猛男";
+      if (guardN >= 2) return "反PUA铁壁打工人";
+      if (salN >= 2) return "搞钱精算大师";
+      return "全能防坑选手";
+    }
 
     function drawChat() {
       const logHtml = log
@@ -1072,10 +1129,15 @@
         })
         .join("");
 
-      const trayHtml = chatDone
-        ? `<button id="act2-to-gacha" class="btn-primary blue full-cta">继续 · 抽取你的 5 词条简历卡</button>`
-        : `<div class="chat-tray-hint">选择你的回复（无剧透标签，凭直觉接招）：</div>
-           ${chat.choices.map((c, idx) => `<button class="chat-choice-btn" data-idx="${idx}">${esc(c.text)}</button>`).join("")}`;
+      let trayHtml = "";
+      if (chatDone) {
+        trayHtml = `<button id="act2-to-gacha" class="btn-primary full-cta" style="background:var(--amber);border-color:#B45309;color:#FFFDF8;">一键生成随机简历卡（可锁定重抽） →</button>`;
+      } else if (!introReady) {
+        trayHtml = `<div class="chat-tray-hint">对方消息加载中……</div>`;
+      } else {
+        trayHtml = `<div class="chat-tray-hint">选一句回复（无明牌标签，凭直觉判断！）：</div>
+           ${shuffledChoices.map((c, idx) => `<button class="chat-choice-btn" data-idx="${idx}" ${choiceLocked ? "disabled" : ""}>${esc(c.text)}</button>`).join("")}`;
+      }
 
       screen.innerHTML = `
         <div class="card chat-frame">
@@ -1085,7 +1147,7 @@
               <div class="chat-hr-name">${esc(chat.hr_name)}</div>
               <div class="chat-company">${esc(gc.current_jd.company)}</div>
             </div>
-            <span class="badge" style="background:#3B4352;color:#E2E8F0;">在线</span>
+            <span class="badge" style="background:var(--teal);color:#FFFDF8;">招聘直聊</span>
           </div>
           <div class="chat-scroll" id="chat-scroll">${logHtml}</div>
           <div class="chat-tray">${trayHtml}</div>
@@ -1101,46 +1163,86 @@
           mode = "gacha";
           drawGacha();
         };
-      } else {
+      } else if (introReady && !choiceLocked) {
         screen.querySelectorAll(".chat-choice-btn").forEach((btn) => {
           btn.onclick = () => {
-            const c = chat.choices[Number(btn.dataset.idx)];
-            log.push({ side: "me", text: c.text });
+            if (choiceLocked) return;
+            choiceLocked = true;
+            const c = shuffledChoices[Number(btn.dataset.idx)];
+            AM.play("click");
+            log.push({ side: "me", text: c.text, tag: "已读" });
+            Stamp.show(c.stamp || "已发送", "#1F8A70", 4);
+            if (c.danmaku) Danmaku.push(c.danmaku, "#353C49");
             const isCounter = !!(c.effects && c.effects.counter);
             gc.registerComboStep(isCounter);
             gc.applyEffects(c.effects || {}, true);
             if (c.item_reward) {
               gc.addItem(c.item_reward);
+              AM.play("coin");
               setTimeout(() => Danmaku.push(`🎁 获得道具【${GD.ITEMS[c.item_reward].name}】！`, GD.ITEMS[c.item_reward].color), 400);
             }
-            Stamp.show(c.stamp || "已发送", isCounter ? "#D63638" : "#2563EB", isCounter ? 6 : 3);
-            if (c.danmaku) Danmaku.push(c.danmaku, isCounter ? "#D63638" : "#2563EB");
-            log.push({ side: "hr", text: c.reply });
-            chatDone = true;
-            if (!gc.ending_triggered) drawChat();
+            if (gc.ending_triggered) return;
+            drawChat();
+
+            // Sequential HR reply after 0.70s (matches Godot)
+            setTimeout(() => {
+              if (currentScreen !== "act2" || mode !== "chat" || gc.ending_triggered) return;
+              AM.play("ding");
+              log.push({ side: "hr", text: c.reply });
+              chatDone = true;
+              drawChat();
+            }, 700);
           };
         });
       }
+    }
+
+    function playChatIntro() {
+      let delay = 100;
+      for (const item of chat.opening_log) {
+        const it = Object.assign({}, item);
+        setTimeout(() => {
+          if (currentScreen !== "act2" || mode !== "chat") return;
+          log.push(it);
+          if (it.side === "me") {
+            AM.play("read_fail", -2.0);
+            Danmaku.push("经典起手：已读不回 3 天", "#353C49");
+          } else if (it.side === "hr") {
+            AM.play("ding");
+          }
+          drawChat();
+        }, delay);
+        delay += 500;
+      }
+      setTimeout(() => {
+        if (currentScreen !== "act2" || mode !== "chat") return;
+        introReady = true;
+        drawChat();
+      }, delay + 120);
     }
 
     function drawGacha() {
       const lockedCount = slots.filter((s) => s.locked).length;
       let buffN = 0;
       let debuffN = 0;
+      const perkIds = [];
       const rowsHtml = slots
         .map((s, idx) => {
-          const p = GD.PERK_DETAILS[s.current.perk];
-          const isDebuff = p && p.is_debuff;
-          if (isDebuff) debuffN++;
-          else buffN++;
+          const pid = s.current.perk || "";
+          const isDebuff = pid.startsWith("debuff_");
+          if (pid) {
+            perkIds.push(pid);
+            if (isDebuff) debuffN++;
+            else buffN++;
+          }
           const it = s.current.grant_item ? GD.ITEMS[s.current.grant_item] : null;
           return `<div class="slot-row ${s.locked ? "locked" : isDebuff ? "debuff" : ""}">
             <div class="slot-left">
               <div class="slot-title">${esc(s.title)}</div>
               <div class="slot-text">${esc(s.current.text)}</div>
               <div class="slot-tags">
-                <span class="badge" style="background:${isDebuff ? "var(--red)" : "var(--teal)"};color:#FFFDF8;">${esc(s.current.perk_label)}</span>
-                ${it ? `<span class="badge" style="background:${it.soft};color:${it.color};border-color:${it.color};">赠 ${esc(it.name)}</span>` : ""}
+                ${s.current.perk_label ? `<span class="badge" style="background:${isDebuff ? "var(--red-soft)" : "var(--blue-soft)"};color:${isDebuff ? "var(--red-dark)" : "var(--blue)"};border-color:${isDebuff ? "var(--red)" : "var(--blue)"};">${isDebuff ? "⚠ " : "★ "}${esc(s.current.perk_label)}</span>` : ""}
+                ${it ? `<span class="badge" style="background:var(--gold-soft);color:#8E6105;border-color:var(--gold);">赠:${esc(it.name)}</span>` : ""}
               </div>
             </div>
             <button class="slot-lock-btn ${s.locked ? "locked" : ""}" data-idx="${idx}">
@@ -1151,64 +1253,84 @@
         })
         .join("");
 
+      const persona = calcPersona(perkIds);
+
       screen.innerHTML = `
         <div class="card matcher-card">
           <div class="matcher-head">
-            <span class="badge" style="background:var(--gold-soft);color:#8E6105;border-color:var(--gold);">纯随机简历词条 · 锁定最多 ${maxLocks} 项</span>
-            <h2>系统自动生成你的「简历人设」</h2>
-            <p>每个词条都会真实影响后续战斗与扣血倍率，看好增益再锁！</p>
+            <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;border-color:var(--amber);">免手抄！随机简历词条匹配</span>
+            <h2>凑一套顺眼的「打工人人设」</h2>
+            <p>每轮最多锁定 ${maxLocks} 个词条；纯随机抽取，负面词条较多，见好就锁！</p>
           </div>
           <div class="matcher-list">${rowsHtml}</div>
           <div class="summary-bar">
-            <div class="summary-text">当前组合：<span style="color:var(--teal)">+${buffN} 增益</span> / <span style="color:var(--red)">-${debuffN} 负面</span>（已锁 ${lockedCount}/${maxLocks}）</div>
-            <button id="gacha-reroll-btn" ${rerollsLeft <= 0 ? "disabled" : ""} style="padding:7px 11px;font-size:12px;font-weight:700;">
-              <img src="assets/images/icon_refresh.svg" class="btn-icon" style="width:15px;height:15px;" alt="" />
-              <span>刷新(${rerollsLeft})</span>
+            <div class="summary-text">流派【${esc(persona)}】· 已锁 ${lockedCount}/${maxLocks} · <span style="color:var(--teal)">正面 ${buffN}</span> / <span style="color:var(--red)">负面 ${debuffN}</span></div>
+            <button id="gacha-reroll-btn" ${rerollsLeft <= 0 || submitted ? "disabled" : ""} style="padding:6px 10px;font-size:11px;font-weight:700;white-space:nowrap;">
+              <img src="assets/images/icon_refresh.svg" class="btn-icon" style="width:14px;height:14px;" alt="" />
+              <span>${rerollsLeft > 0 ? `刷新(${rerollsLeft}/${maxRerolls})` : "已用完"}</span>
             </button>
           </div>
-          <button id="gacha-confirm-btn" class="btn-primary red full-cta">确认这套人设 · 迎接第 3 幕笔试</button>
+          <button id="gacha-confirm-btn" class="btn-primary full-cta" style="background:var(--teal);border-color:#166B56;color:#FFFDF8;" ${submitted ? "disabled" : ""}>就用这套词条 · 投递进入第 3 幕  →</button>
         </div>
       `;
 
       screen.querySelectorAll(".slot-lock-btn").forEach((btn) => {
         btn.onclick = () => {
+          if (submitted) return;
           const s = slots[Number(btn.dataset.idx)];
           if (!s.locked && lockedCount >= maxLocks) {
-            AM.play("read_fail");
-            Danmaku.push(`最多只能锁定 ${maxLocks} 个词条哦！`, "#D98218");
+            AM.play("click", -4.0, 0.72);
+            Stamp.show(`最多锁 ${maxLocks} 个`, "#D63638", 4);
             return;
           }
-          AM.play("click");
+          AM.play("click", -4.0, !s.locked ? 1.15 : 0.9);
           s.locked = !s.locked;
           preserveScroll(screen, drawGacha, [".matcher-list"]);
         };
       });
 
       $("#gacha-reroll-btn", screen).onclick = () => {
-        if (rerollsLeft <= 0) return;
+        if (rerollsLeft <= 0 || submitted) return;
+        const anyUnlocked = slots.some((s) => !s.locked);
+        if (!anyUnlocked) {
+          Stamp.show("先解锁再刷", "#C98A09", 4);
+          return;
+        }
         rerollsLeft -= 1;
-        AM.play("paper");
+        AM.play("paper", -2.0, 1.12);
         slots.forEach((s, i) => {
-          if (!s.locked) s.current = pickRand(GD.RESUME_SLOTS[i].pool);
+          if (!s.locked) {
+            const pool = GD.RESUME_SLOTS[i].pool;
+            const prev = s.current?.text || "";
+            let pick = pickRand(pool);
+            if (pool.length > 1 && pick.text === prev) pick = pickRand(pool);
+            s.current = pick;
+          }
         });
-        Danmaku.push("刷新简历卡！看看这次手气如何", "#2563EB");
         preserveScroll(screen, drawGacha, [".matcher-list"]);
       };
 
       $("#gacha-confirm-btn", screen).onclick = () => {
-        AM.play("ding");
+        if (submitted) return;
+        submitted = true;
         slots.forEach((s) => {
-          gc.addPerk(s.current.perk);
+          if (s.current.perk) gc.addPerk(s.current.perk);
           if (s.current.grant_item) gc.addItem(s.current.grant_item);
         });
-        gc.resume_persona = buffN >= 4 ? "天选 anti-PUA 战神" : buffN >= 3 ? "人间清醒求职者" : debuffN >= 4 ? "顶级脆皮打工人" : "努力硬扛打工人";
+        gc.resume_persona = persona;
         gc.form_completed = true;
-        gc.spendLivingCost(120, "通宵外卖 + 流量包");
-        if (!gc.ending_triggered) showAct3Screen();
+        Stamp.show(persona, "#1F8A70", 5);
+        AM.play("coin");
+        setTimeout(() => {
+          if (currentScreen !== "act2") return;
+          gc.spendLivingCost(120, "通宵外卖 + 流量包");
+          if (!gc.ending_triggered) showAct3Screen();
+        }, 750);
       };
     }
 
     drawChat();
+    playChatIntro();
   }
 
   // ========================= SCREEN 4: ACT 3 TASK =========================
@@ -1602,8 +1724,11 @@
 
     const deck = shuffle(GD.BOSS_ATTACKS);
     let curAtk = deck[0];
-    gc.recordQuote(curAtk.quote_id, `${curAtk.title}：${curAtk.line}`);
-    let battleLog = `开局宣战！标称 ${fmtMoney(gc.promised_salary)}，实测底薪仅 ${fmtMoney(salBase)}。出牌击碎 HR 的画饼护盾吧！`;
+    let bossTitle = `HR 发动【${curAtk.title}】`;
+    let bossLine = curAtk.line;
+    gc.recordQuote(curAtk.quote_id, curAtk.line);
+    let battleLog = "轮到你！点话术卡、JD 证据卡或右侧「道具」击碎护盾。";
+    let busy = false;
     let battleEnded = false;
 
     const screen = document.createElement("div");
@@ -1611,104 +1736,169 @@
     contentHost.innerHTML = "";
     contentHost.appendChild(screen);
 
-    Danmaku.pushMany(curAtk.danmaku || [], "#D63638");
+    Danmaku.push(pickRand(curAtk.danmaku || []), "#D63638");
+    AM.play("alarm", -3.0);
 
     function hrMoodImg() {
-      const ratio = pieHp / maxPieHp;
       if (pieHp <= 0) return "assets/images/hr_broken.svg";
-      if (ratio < 0.35) return "assets/images/hr_panic.svg";
-      if (ratio < 0.7) return "assets/images/hr_sweat.svg";
+      if (pieHp <= 35) return "assets/images/hr_panic.svg";
+      if (pieHp <= 70) return "assets/images/hr_sweat.svg";
       return "assets/images/hr_smile.svg";
     }
 
+    function nextAtkPreviewText() {
+      if (round >= maxRounds) return "最后一回合！击碎护盾即可大获全胜";
+      const nextAtk = deck[round % deck.length];
+      return `下回合预告：【${nextAtk.title}】（心态-${nextAtk.mind_dmg} / 尊严-${nextAtk.dignity_dmg}）`;
+    }
+
     function finishVictory() {
+      busy = true;
       battleEnded = true;
       gc.hr_shield_broken = true;
       gc.negotiated_salary = calcNegotiated();
+      bossTitle = "HR 画饼护盾彻底粉碎！";
+      bossLine = "「别算了……再算下去连我自己都想辞职了！底薪给您按高档批！」";
+      AM.play("victory");
+      Stamp.show("护盾粉碎!", "#C98A09", 10);
+      Danmaku.push("史诗级胜利！大饼碎了一地", "#C98A09");
       gc.applyEffects({ offer: 30, mind: 15, dignity: 12 }, false);
-      AM.play("shatter");
-      setTimeout(() => AM.play("victory"), 260);
-      Stamp.show("护盾碎裂", "#C98A09", 10);
-      Danmaku.push("🎉 画饼护盾彻底粉碎！HR 开始擦冷汗了！", "#C98A09");
-      battleLog = "你彻底打穿了 HR 的画饼护盾！点击下方查看你的最终战报。";
-      draw();
+      preserveScroll(screen, draw, [".act6-bottom"]);
+      setTimeout(() => {
+        if (currentScreen === "act6") showEndingScreen(gc.resolveFinalEnding(false));
+      }, 1200);
+    }
+
+    function bossCounterattack() {
+      if (currentScreen !== "act6" || gc.ending_triggered) return;
+      if (round >= maxRounds) {
+        busy = false;
+        battleEnded = true;
+        Stamp.show("谈判结束", "#C98A09", 5);
+        preserveScroll(screen, draw, [".act6-bottom"]);
+        setTimeout(() => {
+          if (currentScreen === "act6") showEndingScreen(gc.resolveFinalEnding(false));
+        }, 550);
+        return;
+      }
+
+      const atk = deck[round % deck.length];
+      round += 1;
+      curAtk = atk;
+      bossTitle = `HR 反扑：【${atk.title}】`;
+      bossLine = atk.line;
+      if (atk.quote_id) gc.recordQuote(atk.quote_id, atk.line);
+      Danmaku.push(pickRand(atk.danmaku || []), "#353C49");
+      AM.play("alarm", -3.0);
+
+      const cut = atk.salary_cut || 0;
+      const actualCut = Math.min(cut, Math.max(0, salBase - 3000));
+      salBase -= actualCut;
+      salPie += Math.floor(actualCut * 0.7);
+      gc.negotiated_salary = calcNegotiated();
+      gc.applyEffects({ mind: -atk.mind_dmg, dignity: -atk.dignity_dmg }, true);
+      if (gc.ending_triggered) return;
+
+      busy = false;
+      preserveScroll(screen, draw, [".act6-bottom"]);
     }
 
     // Hook for using props inside Act 6
     act6ItemCallback = (res) => {
-      if (battleEnded) return;
+      if (busy || battleEnded) return;
       if (res.pie_dmg > 0) {
         pieHp = Math.max(0, pieHp - res.pie_dmg);
         const gain = res.salary_gain || 0;
-        const conv = Math.min(salPie, Math.floor(gain * 0.75));
-        const pDrop = Math.min(salPerf, Math.floor(gain * 0.25));
-        salPie -= conv;
-        salPerf -= pDrop;
-        salBase += conv + pDrop;
+        salBase += gain;
+        salPie = Math.max(0, salPie - Math.floor(gain * 0.7));
         gc.negotiated_salary = calcNegotiated();
-        battleLog = `道具暴击！削减画饼盾 ${res.pie_dmg} 点，底薪抬升 +${fmtMoney(conv + pDrop)}。`;
+        AM.play("shatter", -1.0);
+        Stamp.show(res.stamp || "道具暴击", "#C98A09", 8);
+        battleLog = `${res.text}（破盾 ${res.pie_dmg}，底薪 +¥${gain}）`;
         if (pieHp <= 0) {
           finishVictory();
           return;
         }
+      } else {
+        Stamp.show(res.stamp || "护盾展开", "#2563EB", 5);
+        battleLog = res.text || battleLog;
       }
-      draw();
+      preserveScroll(screen, draw, [".act6-bottom"]);
     };
 
-    function playCard(dmg, gain, digDelta, mindDelta, isCounter, stampTxt, lineTxt, consumeEv) {
-      if (battleEnded) return;
-      if (consumeEv) {
+    function playCard(card, isEvidence) {
+      if (busy || battleEnded) return;
+      busy = true;
+      if (isEvidence) {
         const ev = gc.consumeOneEvidence();
-        if (!ev) return;
+        if (!ev) { busy = false; return; }
+        AM.play("shatter", -1.0);
+      } else {
+        AM.play("click");
       }
+
+      if (card.triggers_hr_quit_hint) gc.used_calc_hourly = true;
+
+      const isCounter = isEvidence || (card.counter || 0) > 0;
       const combo = gc.registerComboStep(isCounter);
       const comboBonus = combo >= 2 ? 5 + gc.countPerk("perk_combo_double") * 3 : 0;
       const perkDmg = gc.countPerk("perk_pie_dmg") * 3;
       const perkGain = gc.countPerk("perk_salary_boost") * 200;
       const salCut = gc.countPerk("debuff_salary_cut") * 250;
 
-      const finalDmg = dmg + comboBonus + perkDmg;
-      const finalGain = Math.max(100, gain + perkGain - salCut);
+      const dmg = card.pie_dmg + comboBonus + perkDmg;
+      const gain = Math.max(100, card.salary_gain + perkGain - salCut);
 
-      pieHp = Math.max(0, pieHp - finalDmg);
-      const conv = Math.min(salPie, Math.floor(finalGain * 0.75));
-      const pDrop = Math.min(salPerf, Math.floor(finalGain * 0.25));
+      pieHp = Math.max(0, pieHp - dmg);
+      salBase += gain;
+      const conv = Math.min(salPie, Math.floor(gain * 0.75));
       salPie -= conv;
-      salPerf -= pDrop;
-      salBase += conv + pDrop;
+      salPerf = Math.max(0, salPerf - Math.floor(gain * 0.25));
       gc.negotiated_salary = calcNegotiated();
 
-      gc.applyEffects({ dignity: digDelta, mind: mindDelta }, false);
-      Stamp.show(stampTxt, isCounter ? "#D63638" : "#2563EB", isCounter ? 7 : 4);
-      Danmaku.push(lineTxt, "#2563EB");
+      Stamp.show(card.stamp, isEvidence ? "#C98A09" : "#D63638", isEvidence ? 8 : 6);
+      let dmPool;
+      let dmCol;
+      if (isEvidence) {
+        dmPool = ["拍桌！这把铁证糊脸上", "对面：完蛋，被截屏了", `画饼粉碎机启动（-${dmg}）`];
+        dmCol = "#C98A09";
+      } else if (isCounter) {
+        dmPool = ["别画了，真当我是吃饼机器？", `刀刀见血，底薪 +¥${gain}`, "这话术我直接抄走拿去谈薪"];
+        dmCol = "#D63638";
+      } else if ((card.dignity_delta || 0) < 0) {
+        dmPool = ["这波纯纯用尊严换米", `底薪 +¥${gain}，但心里堵得慌`, "行吧，谁跟钱过不去呢"];
+        dmCol = "#353C49";
+      } else {
+        dmPool = [`稳得一批，慢慢挤牙膏（+¥${gain}）`, "继续拉扯，千万别先眨眼", "这波太极打得 HR 找不到北"];
+        dmCol = "#1F8A70";
+      }
+      Danmaku.push(pickRand(dmPool), dmCol);
 
+      gc.applyEffects({
+        dignity: card.dignity_delta || 0,
+        mind: card.mind_delta || 0,
+        counter: card.counter || 0,
+      });
+
+      const bonusParts = [];
+      if (comboBonus > 0) bonusParts.push(`连击x${combo} +${comboBonus}`);
+      if (perkDmg > 0) bonusParts.push(`天赋破盾+${perkDmg}`);
+      if (perkGain > 0) bonusParts.push(`抬价+¥${perkGain}`);
+      if (salCut > 0) bonusParts.push(`压价-¥${salCut}`);
+      const bonusTxt = bonusParts.length ? `（${bonusParts.join(" · ")}）` : "";
+      const lineTxt = card.lines && card.lines.length ? `  ${pickRand(card.lines)}` : "";
+      battleLog = `【${card.name}】护盾 -${dmg}${bonusTxt} 底薪 +¥${gain}${lineTxt}`;
+
+      preserveScroll(screen, draw, [".act6-bottom"]);
+
+      if (gc.ending_triggered) return;
       if (pieHp <= 0) {
         finishVictory();
         return;
       }
 
-      // Boss counterattack
-      const atk = curAtk;
-      const actualCut = Math.min(atk.salary_cut, Math.max(0, salBase - 3000));
-      salBase -= actualCut;
-      salPie += Math.floor(actualCut * 0.7);
-      gc.negotiated_salary = calcNegotiated();
-      gc.applyEffects({ mind: -atk.mind_dmg, dignity: -atk.dignity_dmg }, true);
-      battleLog = `你造成 ${finalDmg} 破盾${comboBonus > 0 ? `（含连击+${comboBonus}）` : ""}、抬薪 +${fmtMoney(conv + pDrop)}！HR 反击「${atk.title}」压回底薪 -${fmtMoney(actualCut)}。`;
-
-      if (gc.ending_triggered) return;
-
-      if (round >= maxRounds) {
-        battleEnded = true;
-        battleLog += " 谈薪回合结束，点击下方结算结局！";
-        preserveScroll(screen, draw, [".act6-bottom"]);
-        return;
-      }
-      round += 1;
-      curAtk = deck[(round - 1) % deck.length];
-      gc.recordQuote(curAtk.quote_id, `${curAtk.title}：${curAtk.line}`);
-      Danmaku.pushMany(curAtk.danmaku || [], "#D63638");
-      preserveScroll(screen, draw, [".act6-bottom"]);
+      // Beat before HR counterattacks (matches Godot's 0.70s tween)
+      setTimeout(bossCounterattack, 700);
     }
 
     function draw() {
@@ -1717,87 +1907,96 @@
       const unusedEv = gc.evidence_list.filter((e) => !e.used);
       const visibleEv = unusedEv.slice(0, 2);
 
-      const negCardsHtml = GD.NEGOTIATION_CARDS.map(
-        (c, idx) => `<button class="neg-card-btn" data-nidx="${idx}" ${battleEnded ? "disabled" : ""}>
-          <span class="neg-name">${esc(c.name)}</span>
-          <span style="font-size:11px;color:var(--ink-soft);">${esc(c.desc)}</span>
-          <span style="font-size:11px;font-weight:700;color:var(--red-dark);">破盾 ${c.pie_dmg} · 涨薪 +¥${c.salary_gain}</span>
-        </button>`
-      ).join("");
+      const negCardsHtml = GD.NEGOTIATION_CARDS.map((c, idx) => {
+        const preview = c.lines && c.lines.length ? pickRand(c.lines) : c.desc;
+        const acc = c.id === "soft_hold" ? "var(--teal)" : c.id === "take_pie" ? "var(--ink-muted)" : "var(--red)";
+        return `<button class="neg-card-btn" data-nidx="${idx}" ${busy || battleEnded ? "disabled" : ""} style="border-color:${acc};">
+          <span class="neg-name">【${esc(c.name)}】 破盾-${c.pie_dmg}</span>
+          <span style="font-size:11px;color:var(--ink-soft);">${esc(preview)}</span>
+        </button>`;
+      }).join("");
 
       const evCardsHtml = visibleEv
         .map(
-          (e) => `<button class="neg-card-btn ev" data-ev="1" ${battleEnded ? "disabled" : ""}>
-            <span class="neg-name">🚩 证据：${esc(e.title)}</span>
-            <span style="font-size:11px;">当场甩出 JD 截图，破盾 36 · 涨薪 +¥1600！</span>
+          (e, idx) => `<button class="neg-card-btn ev" data-evidx="${idx}" ${busy || battleEnded ? "disabled" : ""}>
+            <span class="neg-name">★证据：${esc(e.title)}（破盾-26）</span>
+            <span style="font-size:11px;">${esc(e.plain)}</span>
           </button>`
         )
         .join("");
 
-      const reserveNote = unusedEv.length > 2 ? `<div class="ev-reserve-note">还有 ${unusedEv.length - 2} 张备用证据卡将在你打出上方证据后自动补位</div>` : "";
+      const reserveNote = unusedEv.length > 2 ? `<div class="ev-reserve-note">★ 证据池还有 ${unusedEv.length - 2} 张未亮出，打出后自动补位</div>` : "";
 
       screen.innerHTML = `
         <div class="act6-top">
           <div class="card boss-card">
             <div class="avatar-card">
               <img src="${hrMoodImg()}" alt="" />
-              <div class="avatar-name">HR 总监 · 终局战</div>
+              <div class="avatar-name">HR 总监 · Boss</div>
             </div>
             <div class="boss-right">
               <div class="boss-head">
-                <span class="boss-round">回合 ${round}/${maxRounds}</span>
-                <span class="next-atk-lbl">将出：${esc(curAtk.title)}</span>
+                <span class="badge" style="background:var(--red);color:#FFFDF8;">终局 Boss 战</span>
+                <span class="boss-round">回合 ${round} / ${maxRounds}</span>
               </div>
-              <div class="pie-lbl">画饼护盾 ${pieHp}/${maxPieHp}</div>
+              <div class="next-atk-lbl">${esc(nextAtkPreviewText())}</div>
+              <div class="pie-lbl">画饼护盾：${Math.max(0, pieHp)} / ${maxPieHp}</div>
               <div class="pie-bar-bg"><div class="pie-bar-fill" style="width:${hpPct}%"></div></div>
               <div class="boss-speech">
-                <div class="boss-speech-title">「${esc(curAtk.title)}」</div>
-                <div class="boss-speech-line">${esc(curAtk.line)}</div>
+                <div class="boss-speech-title">${esc(bossTitle)}</div>
+                <div class="boss-speech-line">${esc(bossLine)}</div>
               </div>
             </div>
           </div>
           <div class="sal-card">
-            <div class="sal-total">预估稳拿月薪：${fmtMoney(gc.negotiated_salary)}（标称 ${fmtMoney(gc.promised_salary)}）</div>
+            <div class="sal-total">稳拿底薪：¥${gc.negotiated_salary}/月（画饼 ¥${gc.promised_salary}）</div>
             <div class="sal-bar">
-              <div class="sal-seg base" style="flex-grow:${Math.max(1, (salBase / totalSal) * 100)}"></div>
-              <div class="sal-seg perf" style="flex-grow:${Math.max(0, (salPerf / totalSal) * 100)}"></div>
-              <div class="sal-seg allow" style="flex-grow:${Math.max(0, (salAllow / totalSal) * 100)}"></div>
-              <div class="sal-seg pie" style="flex-grow:${Math.max(0, (salPie / totalSal) * 100)}"></div>
+              <div class="sal-seg base" style="flex-grow:${Math.max(0.15, salBase / totalSal)}"></div>
+              <div class="sal-seg perf" style="flex-grow:${Math.max(0.08, salPerf / totalSal)}"></div>
+              <div class="sal-seg allow" style="flex-grow:${Math.max(0.05, salAllow / totalSal)}"></div>
+              <div class="sal-seg pie" style="flex-grow:${Math.max(0.02, salPie / totalSal)}"></div>
             </div>
-            <div class="sal-legend">底薪 ${fmtMoney(salBase)} · 绩效 ${fmtMoney(salPerf)} · 补贴 ${fmtMoney(salAllow)} · 画饼 ${fmtMoney(salPie)}</div>
+            <div class="sal-legend">底¥${salBase} · 绩¥${salPerf} · 补¥${salAllow} · 饼¥${salPie}</div>
           </div>
           <div class="battle-log">${esc(battleLog)}</div>
         </div>
         <div class="act6-bottom">
-          ${battleEnded
-            ? `<button id="act6-finish-btn" class="btn-primary gold full-cta">查看最终求职战报</button>`
-            : `<div class="cards-grid">${negCardsHtml}${evCardsHtml}${reserveNote}</div>
-               <button id="act6-retreat-btn" class="retreat-btn">体面撤退（保住尊严与头发，直接触发撤退结局）</button>`}
+          <div class="cards-grid">${negCardsHtml}${evCardsHtml}${reserveNote}</div>
+          <button id="act6-retreat-btn" class="retreat-btn" ${busy || battleEnded ? "disabled" : ""}>合上本子 · 体面撤退（保住尊严全身而退）</button>
         </div>
       `;
 
-      if (battleEnded) {
-        $("#act6-finish-btn", screen).onclick = () => {
-          AM.play("paper");
-          showEndingScreen(gc.resolveFinalEnding(false));
-        };
-      } else {
+      if (!busy && !battleEnded) {
         screen.querySelectorAll("button[data-nidx]").forEach((btn) => {
           btn.onclick = () => {
             const c = GD.NEGOTIATION_CARDS[Number(btn.dataset.nidx)];
-            if (c.id === "calc_hourly") gc.used_calc_hourly = true;
-            const line = pickRand(c.lines || [c.desc]);
-            playCard(c.pie_dmg, c.salary_gain, c.dignity_delta, c.mind_delta, !!c.counter, c.stamp, line, false);
+            playCard(c, false);
           };
         });
-        screen.querySelectorAll("button[data-ev]").forEach((btn) => {
+        screen.querySelectorAll("button[data-evidx]").forEach((btn) => {
           btn.onclick = () => {
-            playCard(36, 1600, 12, 8, true, "铁证暴击", "「这是你们 JD 原文截图，麻烦按这个兑现！」", true);
+            const e = visibleEv[Number(btn.dataset.evidx)];
+            if (!e) return;
+            playCard({
+              id: "evidence",
+              name: "证据：" + e.title,
+              pie_dmg: 26,
+              salary_gain: 1200,
+              dignity_delta: 10,
+              mind_delta: 5,
+              stamp: "铁证破盾",
+              counter: 1,
+            }, true);
           };
         });
         $("#act6-retreat-btn", screen).onclick = () => {
+          if (busy || battleEnded) return;
+          busy = true;
           AM.play("paper");
-          showEndingScreen(gc.resolveFinalEnding(true));
+          Stamp.show("体面撤退", "#2563EB", 5);
+          setTimeout(() => {
+            if (currentScreen === "act6") showEndingScreen(gc.resolveFinalEnding(true));
+          }, 500);
         };
       }
     }
