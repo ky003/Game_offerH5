@@ -41,19 +41,19 @@
 
   function collectAllQuotes() {
     const list = [];
-    Object.values(GD.ACT3_TASKS).forEach((arr) => {
-      arr.forEach((t) => {
-        if (t.quote_id) list.push({ id: t.quote_id, text: t.title, hint: t.quote_hint || "第 3 幕笔试/试稿" });
+    ["programmer", "design", "admin"].forEach((k) => {
+      (GD.ACT3_TASKS[k] || []).forEach((t) => {
+        if (t.quote_id) list.push({ id: t.quote_id, title: t.title, body: t.desc, hint: t.quote_hint || "第 3 幕笔试" });
       });
     });
     const iq = GD.INTERVIEW_QUESTIONS;
     ["act4_shared", "act4_programmer", "act4_design", "act4_admin", "act5_boss"].forEach((k) => {
       (iq[k] || []).forEach((q) => {
-        if (q.quote_id) list.push({ id: q.quote_id, text: q.question, hint: q.quote_hint || "面试金句" });
+        if (q.quote_id) list.push({ id: q.quote_id, title: q.speaker_title, body: q.question, hint: q.quote_hint || "面试环节" });
       });
     });
     GD.BOSS_ATTACKS.forEach((a) => {
-      if (a.quote_id) list.push({ id: a.quote_id, text: `${a.title}：${a.line}`, hint: a.quote_hint || "第 6 幕谈薪战" });
+      if (a.quote_id) list.push({ id: a.quote_id, title: `HR 谈薪 · ${a.title}`, body: a.line, hint: a.quote_hint || "第 6 幕 HR 谈薪战" });
     });
     return list;
   }
@@ -468,57 +468,68 @@
       let itemsHtml = "";
 
       if (tab === "ending") {
-        itemsHtml = allEndings
+        const headerLine = `<div style="font-size:13px;font-weight:700;color:var(--ink-soft);margin-bottom:2px;">已解锁结局：${eCount} / ${allEndings.length}（点击右上角「提示」查看未解锁条件）</div>`;
+        itemsHtml = headerLine + allEndings
           .map((end) => {
             const unlocked = SM.data.endings_unlocked.includes(end.id);
             if (unlocked) {
-              return `<div class="modal-item" style="background:#FFFCF6;border-color:${end.color};border-width:2px;">
+              return `<div class="modal-item" style="background:var(--card-warm);border-color:${end.color};border-width:2px;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <span class="badge" style="background:${end.color};color:#FFFDF8;">${esc(end.rank)}</span>
                   <strong>${esc(end.title)}</strong>
-                  <span style="font-size:11px;color:var(--ink-muted);margin-left:auto;">${esc(end.tag)}</span>
+                  <span style="font-size:12px;color:var(--ink-soft);margin-left:auto;">${esc(end.tag)}</span>
                 </div>
-                <div style="font-size:12px;color:var(--ink-soft);line-height:1.45;">${esc(end.epilogue)}</div>
+                <div style="font-size:12px;color:var(--ink-soft);line-height:1.45;">达成条件：${esc(end.hint || "")}</div>
               </div>`;
             }
             return `<div class="modal-item">
               <div style="display:flex;align-items:center;gap:6px;">
-                <span class="badge" style="background:#E2D7C6;color:var(--ink-soft);">?</span>
-                <strong style="color:var(--ink-muted);">未解锁结局（${esc(end.tag)}）</strong>
+                <span class="badge" style="background:var(--border-dark);color:#FFFDF8;">?</span>
+                <strong style="color:var(--ink-muted);">？？？尚未触发</strong>
               </div>
-              ${showHints.ending ? `<div class="hint-strip">💡 解锁提示：${esc(end.hint)}</div>` : ""}
+              ${showHints.ending
+                ? `<div class="hint-strip">提示：${esc(end.hint || "尝试不同赛道和选择路线")}</div>`
+                : `<div style="font-size:12px;color:var(--ink-muted);">多尝试不同抉择与岗位线即可解锁</div>`}
             </div>`;
           })
           .join("");
       } else if (tab === "redflag") {
-        itemsHtml = allFlags
+        const headerLine = `<div style="font-size:13px;font-weight:700;color:var(--ink-soft);margin-bottom:2px;">已识破黑话红旗：${fCount} / ${allFlags.length}（点击右上角「提示」查看出现位置）</div>`;
+        itemsHtml = headerLine + allFlags
           .map(([id, f]) => {
             const unlocked = SM.data.red_flags_unlocked.includes(id);
             if (unlocked) {
               return `<div class="modal-item" style="background:var(--red-soft);border-color:var(--red);">
-                <div style="font-size:13px;font-weight:800;color:var(--red-dark);">🚩 ${esc(f.title)}</div>
-                <div style="font-size:12px;color:var(--ink);line-height:1.4;">${esc(f.plain)}</div>
+                <div style="font-size:14px;font-weight:800;color:var(--red-dark);">【已收录】 ${esc(f.title)}</div>
+                <div style="font-size:13px;color:var(--ink);line-height:1.4;">大白话：${esc(f.plain)}</div>
+                <div style="font-size:12px;color:var(--ink-soft);line-height:1.4;">出现位置：${esc(f.hint || "")}</div>
               </div>`;
             }
             return `<div class="modal-item">
-              <div style="font-size:13px;font-weight:700;color:var(--ink-muted);">？？？ · 未发现红旗</div>
-              ${showHints.redflag ? `<div class="hint-strip">💡 出现位置：${esc(f.hint)}</div>` : ""}
+              <div style="font-size:14px;font-weight:700;color:var(--ink-muted);">【未发现】 某句常见招聘黑话</div>
+              ${showHints.redflag
+                ? `<div class="hint-strip">提示：${esc(f.hint || "在第一幕 JD 排雷中仔细看看！")}</div>`
+                : `<div style="font-size:12px;color:var(--ink-muted);">在第一幕 JD 排雷中找出它吧！</div>`}
             </div>`;
           })
           .join("");
       } else {
-        itemsHtml = allQuotes
+        const headerLine = `<div style="font-size:13px;font-weight:700;color:var(--ink-soft);margin-bottom:2px;">已遭遇奇葩名言：${qCount} / ${allQuotes.length}（点击右上角「提示」查看解锁幕数）</div>`;
+        itemsHtml = headerLine + allQuotes
           .map((q) => {
             const unlocked = SM.data.quotes_unlocked.includes(q.id);
             if (unlocked) {
-              return `<div class="modal-item" style="background:var(--amber-soft);border-color:var(--amber);">
-                <div style="font-size:13px;font-weight:700;color:var(--ink);">「${esc(q.text)}」</div>
-                <div style="font-size:11px;color:#9A5B0D;">${esc(q.hint)}</div>
+              return `<div class="modal-item" style="background:var(--card-warm);border-color:var(--border-dark);">
+                <div style="font-size:14px;font-weight:700;color:var(--blue);">${esc(q.title)}</div>
+                <div style="font-size:13px;color:var(--ink);line-height:1.4;">${esc(q.body)}</div>
+                <div style="font-size:12px;color:var(--ink-soft);">解锁来源：${esc(q.hint)}</div>
               </div>`;
             }
             return `<div class="modal-item">
-              <div style="font-size:13px;font-weight:700;color:var(--ink-muted);">未收集金句</div>
-              ${showHints.quote ? `<div class="hint-strip">💡 来源：${esc(q.hint)}</div>` : ""}
+              <div style="font-size:14px;font-weight:700;color:var(--ink-muted);">？？？未知面试名场面</div>
+              ${showHints.quote
+                ? `<div class="hint-strip">提示：${esc(q.hint)}</div>`
+                : `<div style="font-size:12px;color:var(--ink-muted);">多体验不同岗位线解锁全部名言</div>`}
             </div>`;
           })
           .join("");
@@ -527,31 +538,31 @@
       card.innerHTML = `
         <div class="modal-head">
           <img src="assets/images/icon_book.svg" alt="" />
-          <span class="modal-title">黑话与结局图鉴</span>
-          <button id="codex-hint-btn" style="font-size:12px;padding:5px 10px;">
+          <span class="modal-title">《牛马防坑图鉴》</span>
+          <button id="codex-hint-btn" style="font-size:12px;padding:5px 10px;${showHints[tab] ? "background:var(--gold);color:#FFFDF8;border-color:var(--gold);" : "background:var(--gold-soft);color:#9A6C07;border-color:var(--gold);"}">
             <img src="assets/images/icon_hint.svg" alt="" class="btn-icon" style="width:15px;height:15px;" />
-            <span>${showHints[tab] ? "隐藏提示" : "查看提示"}</span>
+            <span>${showHints[tab] ? "隐藏提示" : "提示"}</span>
           </button>
           <button id="codex-close-btn" style="padding:5px 10px;">关闭</button>
         </div>
         <div class="modal-tabs">
-          <button data-tab="ending" class="${tab === "ending" ? "active" : ""}">结局 ${eCount}/${allEndings.length}</button>
-          <button data-tab="redflag" class="${tab === "redflag" ? "active" : ""}">红旗 ${fCount}/${allFlags.length}</button>
-          <button data-tab="quote" class="${tab === "quote" ? "active" : ""}">金句 ${qCount}/${allQuotes.length}</button>
+          <button data-tab="ending" class="${tab === "ending" ? "active" : ""}">结局收集</button>
+          <button data-tab="redflag" class="${tab === "redflag" ? "active" : ""}">JD 黑话红旗</button>
+          <button data-tab="quote" class="${tab === "quote" ? "active" : ""}">奇葩面试档案</button>
         </div>
         <div class="modal-scroll">${itemsHtml}</div>
       `;
 
       card.querySelectorAll(".modal-tabs button").forEach((btn) => {
         btn.onclick = () => {
-          AM.play("click");
+          AM.play("paper");
           tab = btn.dataset.tab;
           draw();
         };
       });
       $("#codex-hint-btn", card).onclick = () => {
-        AM.play("click");
         showHints[tab] = !showHints[tab];
+        AM.play(showHints[tab] ? "coin" : "click");
         preserveScroll(card, draw, [".modal-scroll"]);
       };
       $("#codex-close-btn", card).onclick = () => {
@@ -565,6 +576,7 @@
   }
 
   function openPropsModal(onUseCallback) {
+    const canUseNow = currentScreen === "act4" || currentScreen === "act5" || currentScreen === "act6";
     const overlay = document.createElement("div");
     overlay.className = "modal-overlay";
     const card = document.createElement("div");
@@ -572,9 +584,12 @@
     overlay.appendChild(card);
 
     function draw() {
+      const hintText = canUseNow
+        ? "点击「使用」立即在当前回合触发效果（道具消耗后不返还）："
+        : "目前处于非交锋界面，你持有的道具会在面试和谈薪战中大显身手：";
       const itemsHtml =
         gc.items.length === 0
-          ? `<div class="modal-item" style="text-align:center;color:var(--ink-muted);padding:24px;">背包空空如也……去排雷、反杀或抽签搞点防身道具吧！</div>`
+          ? `<div class="modal-item" style="text-align:center;color:var(--ink-muted);padding:24px;white-space:pre-line;">背包空空如也～\n在对话里勇敢怼人、完成水印防御或遇上猎头插曲可获得新道具。</div>`
           : gc.items
               .map((id, idx) => {
                 const it = GD.ITEMS[id];
@@ -582,7 +597,7 @@
                 return `<div class="modal-item" style="background:${it.soft};border-color:${it.color};border-width:2px;">
                   <div style="display:flex;align-items:center;gap:8px;">
                     <strong style="color:${it.color};flex:1;">${esc(it.name)}</strong>
-                    <button data-idx="${idx}" data-id="${esc(id)}" class="btn-primary" style="background:${it.color};border-color:${it.color};padding:5px 12px;font-size:12px;">使用</button>
+                    <button data-idx="${idx}" data-id="${esc(id)}" class="btn-primary" style="background:${it.color};border-color:${it.color};padding:5px 12px;font-size:12px;" ${canUseNow ? "" : "disabled"}>使用</button>
                   </div>
                   <div style="font-size:12px;color:var(--ink-soft);line-height:1.4;">${esc(it.desc)}</div>
                 </div>`;
@@ -592,14 +607,16 @@
       card.innerHTML = `
         <div class="modal-head">
           <img src="assets/images/icon_bag.svg" alt="" />
-          <span class="modal-title">求职防身道具（${gc.items.length}/4）</span>
+          <span class="modal-title">防身道具箱</span>
           <button id="props-close-btn" style="padding:5px 10px;">关闭</button>
         </div>
+        <div style="font-size:13px;color:var(--ink-soft);line-height:1.4;">${hintText}</div>
         <div class="modal-scroll">${itemsHtml}</div>
       `;
 
       card.querySelectorAll("button[data-id]").forEach((btn) => {
         btn.onclick = () => {
+          if (!canUseNow) return;
           const id = btn.dataset.id;
           const res = gc.useItem(id);
           if (!res) return;
@@ -620,28 +637,32 @@
     pushModal(overlay);
   }
 
-  function openRunEffectsModal(titleText = "本局加成与负面效果") {
+  function openRunEffectsModal(titleText = "本局抽签 / 抽卡总效果") {
     const counts = {};
     gc.active_perks.forEach((p) => { counts[p] = (counts[p] || 0) + 1; });
 
     const mindMul = (gc.hasPerk("perk_mind_guard") ? 0.8 : 1) * (gc.hasPerk("debuff_mind_fragile") ? 1.3 : 1);
     const digMul = (gc.hasPerk("perk_dignity_guard") ? 0.8 : 1) * (gc.hasPerk("debuff_dignity_fragile") ? 1.3 : 1);
-    const liveMul = (gc.hasPerk("perk_living_discount") ? 0.75 : 1) * (gc.hasPerk("debuff_living_tax") ? 1.8 : 1);
+    const costMul = (gc.hasPerk("perk_living_discount") ? 0.75 : 1) * (gc.hasPerk("debuff_living_tax") ? 1.8 : 1);
     const pieDmgBonus = gc.countPerk("perk_pie_dmg") * 3;
     const salNet = gc.countPerk("perk_salary_boost") * 200 - gc.countPerk("debuff_salary_cut") * 250;
     const comboBonus = gc.countPerk("perk_combo_double") * 3;
     const shieldAdd = gc.countPerk("debuff_pie_shield") * 40;
     const rerollLoss = gc.countPerk("debuff_reroll_loss");
 
+    const fmtMul = (m) => {
+      const pct = Math.round((m - 1) * 100);
+      return `×${m.toFixed(2)}（${Math.abs(m - 1) < 0.01 ? "正常" : (pct >= 0 ? `+${pct}%` : `${pct}%`)}）`;
+    };
     const sumRows = [
-      ["心态扣血倍率", `${Math.round(mindMul * 100)}%`, mindMul > 1.01 ? "#D63638" : mindMul < 0.99 ? "#1F8A70" : "#4B5565"],
-      ["尊严扣血倍率", `${Math.round(digMul * 100)}%`, digMul > 1.01 ? "#D63638" : digMul < 0.99 ? "#1F8A70" : "#4B5565"],
-      ["转场开销倍率", `${Math.round(liveMul * 100)}%`, liveMul > 1.01 ? "#D63638" : liveMul < 0.99 ? "#1F8A70" : "#4B5565"],
-      ["谈薪破盾附加", `+${pieDmgBonus} 点`, pieDmgBonus > 0 ? "#1F8A70" : "#4B5565"],
-      ["谈薪单次加薪偏移", `${salNet >= 0 ? "+" : ""}¥${salNet}`, salNet < 0 ? "#D63638" : salNet > 0 ? "#1F8A70" : "#4B5565"],
-      ["连击 x2+ 额外伤害", `+${comboBonus} 点`, comboBonus > 0 ? "#1F8A70" : "#4B5565"],
-      ["HR 初始画饼盾附加", `+${shieldAdd} 点`, shieldAdd > 0 ? "#D63638" : "#4B5565"],
-      ["第 2 幕刷新次数扣减", `-${rerollLoss} 次`, rerollLoss > 0 ? "#D63638" : "#4B5565"],
+      ["心态受伤倍率", fmtMul(mindMul), mindMul > 1.01 ? "#D63638" : mindMul < 0.99 ? "#1F8A70" : "#7A818C"],
+      ["尊严受伤倍率", fmtMul(digMul), digMul > 1.01 ? "#D63638" : digMul < 0.99 ? "#1F8A70" : "#7A818C"],
+      ["转场开销倍率", fmtMul(costMul), costMul > 1.01 ? "#D63638" : costMul < 0.99 ? "#1F8A70" : "#7A818C"],
+      ["谈薪每次加薪修正", `${salNet >= 0 ? "+" : "-"}¥${Math.abs(salNet)}`, salNet < 0 ? "#D63638" : salNet > 0 ? "#1F8A70" : "#7A818C"],
+      ["谈薪破盾伤害加成", `+${pieDmgBonus}`, pieDmgBonus > 0 ? "#1F8A70" : "#7A818C"],
+      ["连击 x2+ 额外破盾", `+${comboBonus}`, comboBonus > 0 ? "#1F8A70" : "#7A818C"],
+      ["HR 初始护盾修正", `${shieldAdd >= 0 ? "+" : ""}${shieldAdd}`, shieldAdd > 0 ? "#D63638" : "#7A818C"],
+      ["第 2 幕刷新次数", `${-rerollLoss >= 0 ? "+" : ""}${-rerollLoss}`, rerollLoss > 0 ? "#D63638" : "#7A818C"],
     ]
       .map(
         ([k, v, c]) => `<div class="effect-sum-row"><span>${esc(k)}</span><strong style="color:${c}">${esc(v)}</strong></div>`
@@ -651,20 +672,18 @@
     const entries = Object.entries(counts);
     const listHtml =
       entries.length === 0
-        ? `<div class="modal-item" style="text-align:center;color:var(--ink-muted);">当前还没有生效的词条或运势效果。</div>`
+        ? `<div class="modal-item" style="text-align:center;color:var(--ink-muted);">本局还没有抽签 / 抽卡效果。</div>`
         : entries
             .map(([pid, cnt]) => {
-              const info = GD.PERK_DETAILS[pid] || { name: pid, is_debuff: false, where: "全程", desc: "" };
-              const bg = info.is_debuff ? "var(--red-soft)" : "var(--teal-soft)";
-              const bd = info.is_debuff ? "var(--red)" : "var(--teal)";
-              const tag = info.is_debuff ? "负面" : "加成";
+              const info = GD.PERK_DETAILS[pid];
+              if (!info) return "";
+              const isBad = !!info.is_debuff;
+              const bg = isBad ? "var(--red-soft)" : "var(--blue-soft)";
+              const bd = isBad ? "var(--red)" : "var(--blue)";
+              const stackTxt = cnt > 1 ? ` ×${cnt}` : "";
               return `<div class="modal-item" style="background:${bg};border-color:${bd};">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span class="badge" style="background:${bd};color:#FFFDF8;">${tag}</span>
-                  <strong>${esc(info.name)}${cnt > 1 ? ` ×${cnt}` : ""}</strong>
-                  <span style="font-size:11px;color:var(--ink-muted);margin-left:auto;">${esc(info.where)}</span>
-                </div>
-                <div style="font-size:12px;color:var(--ink-soft);line-height:1.4;">${esc(info.desc)}</div>
+                <div style="font-size:13px;font-weight:700;color:${isBad ? "var(--red-dark)" : "var(--blue)"};">${isBad ? "⚠" : "★"} ${esc(info.name)}${stackTxt}（${esc(info.where)}）</div>
+                <div style="font-size:12px;color:var(--ink);line-height:1.4;">${esc(info.desc)}</div>
               </div>`;
             })
             .join("");
@@ -677,7 +696,11 @@
         <button id="fx-close-btn" style="padding:5px 10px;">关闭</button>
       </div>
       <div class="modal-scroll">
-        <div class="card-warm">${sumRows}</div>
+        <div class="card-warm">
+          <div style="font-size:13px;font-weight:700;color:var(--ink-soft);margin-bottom:4px;">汇总生效数值（已叠加全部签位与词条）：</div>
+          ${sumRows}
+        </div>
+        <div style="font-size:13px;font-weight:700;color:var(--ink-soft);margin-top:4px;">已获得词条明细（共 ${gc.active_perks.length} 条）：</div>
         ${listHtml}
       </div>
     </div>`;
@@ -690,35 +713,27 @@
 
   function openFortuneDetailModal(f) {
     if (!f) return;
+    const isBad = String(f.sign || "").includes("凶");
     const p = GD.PERK_DETAILS[f.perk];
     const it = f.grant_item ? GD.ITEMS[f.grant_item] : null;
-    const isDebuff = p && p.is_debuff;
     const overlay = document.createElement("div");
     overlay.className = "modal-overlay";
     overlay.innerHTML = `<div class="modal-card" style="max-width:480px;">
       <div class="modal-head">
-        <span class="modal-title">${esc(f.sign)}</span>
-        <button id="ft-close-btn" style="padding:5px 10px;">关闭</button>
+        <span class="badge" style="background:${isBad ? "var(--red-soft)" : "var(--blue-soft)"};color:${isBad ? "var(--red-dark)" : "var(--blue)"};border:1px solid ${isBad ? "var(--red)" : "var(--blue)"};">${isBad ? "凶签减益" : "吉签增益"}</span>
+        <span class="modal-title" style="flex:1;">【${esc(f.sign)}】</span>
       </div>
       <div class="modal-scroll">
-        <div class="modal-item" style="background:${isDebuff ? "var(--red-soft)" : "var(--gold-soft)"};border-color:${isDebuff ? "var(--red)" : "var(--gold)"};">
-          <div><strong>宜：</strong>${esc(f.good)}</div>
-          <div><strong>忌：</strong>${esc(f.bad)}</div>
-          <div><strong>机制：</strong>${esc(f.buff)}</div>
-        </div>
-        ${p ? `<div class="modal-item">
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span class="badge" style="background:${isDebuff ? "var(--red)" : "var(--teal)"};color:#FFFDF8;">${isDebuff ? "负面 Debuff" : "正面 Buff"}</span>
-            <strong>${esc(p.name)}</strong>
-            <span style="font-size:11px;color:var(--ink-muted);margin-left:auto;">${esc(p.where)}</span>
-          </div>
-          <div style="font-size:12px;color:var(--ink-soft);line-height:1.45;">${esc(p.desc)}</div>
+        ${p ? `<div class="modal-item" style="background:${isBad ? "var(--red-soft)" : "var(--blue-soft)"};border-color:${isBad ? "var(--red)" : "var(--blue)"};border-width:2px;">
+          <div style="font-size:14px;font-weight:700;color:${isBad ? "var(--red-dark)" : "var(--blue)"};">${isBad ? "⚠" : "★"} ${esc(p.name)} · 生效阶段：${esc(p.where)}</div>
+          <div style="font-size:13px;color:var(--ink);line-height:1.45;">${esc(p.desc)}</div>
         </div>` : ""}
-        ${it ? `<div class="modal-item" style="background:${it.soft};border-color:${it.color};">
-          <strong>附赠道具：${esc(it.name)}</strong>
-          <div style="font-size:12px;color:var(--ink-soft);">${esc(it.desc)}</div>
+        ${it ? `<div class="modal-item" style="background:var(--gold-soft);border-color:var(--gold);">
+          <div style="font-size:14px;font-weight:700;color:#9A6C07;">开局附赠道具：${esc(it.name)}</div>
+          <div style="font-size:13px;color:var(--ink);">${esc(it.desc)}</div>
         </div>` : ""}
       </div>
+      <button id="ft-close-btn" class="btn-primary full-cta" style="margin-top:8px;">知道了</button>
     </div>`;
     $("#ft-close-btn", overlay).onclick = () => {
       AM.play("click");
@@ -730,14 +745,22 @@
   function openHomeConfirmModal() {
     const overlay = document.createElement("div");
     overlay.className = "modal-overlay";
-    overlay.innerHTML = `<div class="modal-card" style="max-width:420px;">
-      <div class="modal-head">
-        <span class="modal-title">返回首页？</span>
+    overlay.innerHTML = `<div class="modal-card" style="max-width:440px;text-align:center;">
+      <div style="display:flex;align-items:center;justify-content:center;gap:8px;">
+        <img src="assets/images/icon_flag.svg" alt="" style="width:22px;height:22px;" />
+        <span class="badge" style="background:var(--red-soft);color:var(--red-dark);border:1px solid var(--red);">中断求职提醒</span>
       </div>
-      <div style="font-size:14px;color:var(--ink-soft);line-height:1.5;">当前求职进度不会保留，但已解锁的图鉴记录会自动保存。确定要直接结束本局吗？</div>
-      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:6px;">
-        <button id="hc-cancel">继续求职</button>
-        <button id="hc-ok" class="btn-primary red" style="padding:8px 16px;">返回首页</button>
+      <div style="font-size:20px;font-weight:800;color:var(--ink);">确定要离开这场面试吗？</div>
+      <div style="font-size:13px;color:var(--ink-soft);line-height:1.5;">现在返回主页，本局的面试进度和已拿到的防身证据不会保存。</div>
+      <div class="card-warm" style="display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:700;">
+        <span style="color:var(--slate);">第 ${gc.act_index} 幕</span>
+        <span style="color:#B06A00;">存款 ¥${gc.money}</span>
+        <span style="color:var(--blue);">心态 ${gc.mind}</span>
+        <span style="color:var(--red-dark);">尊严 ${gc.dignity}</span>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:4px;">
+        <button id="hc-ok" style="flex:1;background:var(--red-soft);color:var(--red-dark);border-color:var(--red);padding:10px;">放弃并返回主页</button>
+        <button id="hc-cancel" class="btn-primary" style="flex:1;background:var(--teal);border-color:#166B56;padding:10px;">继续面试</button>
       </div>
     </div>`;
     $("#hc-cancel", overlay).onclick = () => {
@@ -745,7 +768,7 @@
       closeTopModal();
     };
     $("#hc-ok", overlay).onclick = () => {
-      AM.play("click");
+      AM.play("paper");
       closeAllModals();
       showTitleScreen();
     };
@@ -782,30 +805,34 @@
                 <div class="track-name">${esc(t.name)}</div>
                 <div class="track-sub" style="color:${t.accent}">${esc(t.subtitle)}</div>
               </div>
-              <span class="track-sel-tag" style="color:${sel ? t.accent : "var(--ink-muted)"}">${sel ? "● 已选" : "选择"}</span>
+              <span class="track-sel-tag" style="color:${sel ? t.accent : "var(--ink-muted)"}">${sel ? "✓ 已选中" : "选择"}</span>
             </div>
             <div class="track-desc">${esc(t.desc)}</div>
             <div class="track-badges">
-              <span class="badge" style="background:${t.accent_soft};color:${t.accent};border-color:${t.accent};">${esc(t.badge)}</span>
-              <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;">启动资金 ${fmtMoney(t.start_money)}</span>
-              <span class="badge" style="background:var(--teal-soft);color:var(--teal);">标称月薪 ${fmtMoney(t.promised_salary)}</span>
-              <span class="badge" style="background:var(--card-subtle);color:var(--ink-soft);">底薪 ${fmtMoney(t.base_salary)}</span>
+              <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;">初始存款 ¥${t.start_money}</span>
+              <span class="badge" style="background:${t.accent_soft};color:${t.accent};">画饼标称 ¥${t.promised_salary}</span>
             </div>
           </div>`;
         })
         .join("");
 
-      const fMain = pendingFortune ? pendingFortune.sign : "今日求职运势：未抽签（最多可抽 2 次）";
+      const rollsLeft = Math.max(0, 2 - fortuneRolls);
+      const isBadFortune = pendingFortune && String(pendingFortune.sign || "").includes("凶");
+      const fMain = pendingFortune
+        ? `【${pendingFortune.sign}】· 宜：${pendingFortune.good}`
+        : "点击右侧「求签」抽取本局运势加成";
       const fSub = pendingFortune
-        ? `宜：${pendingFortune.good} · 忌：${pendingFortune.bad} · ${pendingFortune.buff}`
-        : "抽一张签带进面试，吉签加 Buff 送道具，凶签纯靠实力硬扛！";
+        ? `开局生效：${pendingFortune.buff}（忌：${pendingFortune.bad}）`
+        : "本局未求签（无属性加成，最多可抽 2 次）";
+      const fSubColor = pendingFortune ? (isBadFortune ? "var(--red-dark)" : "var(--teal)") : "var(--ink-soft)";
+      const rollBtnTxt = rollsLeft === 2 ? "求签 (2/2)" : rollsLeft === 1 ? "再抽 (1/2)" : "已定签";
 
       screen.innerHTML = `
         <img src="assets/images/coffee_ring.svg" class="coffee-ring-deco" alt="" />
         <div class="title-top-row">
           <button id="title-codex-btn">
             <img src="assets/images/icon_book.svg" class="btn-icon" alt="" />
-            <span>图鉴</span>
+            <span>防坑图鉴</span>
           </button>
           <button id="title-sound-btn" title="音效开关">
             <img src="${soundIcon}" class="btn-icon title-sound-icon" alt="" />
@@ -814,33 +841,33 @@
         <div class="card title-hero">
           <div class="title-hero-top">
             <div class="title-hero-left">
-              <span class="badge" style="background:var(--red-soft);color:var(--red-dark);border-color:var(--red);">职场生存互动喜剧</span>
-              <h1 class="title-h1">已读不回<br/>求职大冒险</h1>
+              <span class="badge" style="background:var(--red-soft);color:var(--red-dark);border-color:var(--red);">荒诞求职吐槽模拟器</span>
+              <h1 class="title-h1">已读不回：<br/>求职大冒险</h1>
             </div>
             <div class="title-seal">
-              <div class="title-seal-main">已读<br/>不回</div>
-              <div class="title-seal-sub">NO REPLY</div>
+              <div class="title-seal-main">已读不回</div>
+              <div class="title-seal-sub">READ · 22:47</div>
             </div>
           </div>
-          <p class="title-desc">从 JD 排雷、灵魂聊天、随机简历抽卡，一路杀到老板面与 HR 谈薪 Boss 战。</p>
-          <div class="title-stats">已玩 ${SM.data.total_runs} 局 · 结局 ${SM.data.endings_unlocked.length}/${totalEndings} · 红旗 ${SM.data.red_flags_unlocked.length}/${totalFlags} · 金句 ${SM.data.quotes_unlocked.length}/${totalQuotes}${SM.data.best_salary > 0 ? ` · 最高 ${fmtMoney(SM.data.best_salary)}` : ""}</div>
+          <p class="title-desc">JD 排雷 · 随机简历词条 · 表情态面试 · 谈薪终局 Boss 战，你能全身而退还是把 HR 骂离职？</p>
+          <div class="title-stats">已玩 ${SM.data.total_runs} 局  ·  结局 ${SM.data.endings_unlocked.length}/${totalEndings}  ·  红旗 ${SM.data.red_flags_unlocked.length}/${totalFlags}  ·  最高 ¥${SM.data.best_salary}</div>
         </div>
         <div class="fortune-card">
           <div class="fortune-text">
             <div class="fortune-main">${esc(fMain)}</div>
-            <div class="fortune-sub">${esc(fSub)}</div>
+            <div class="fortune-sub" style="color:${fSubColor};">${esc(fSub)}</div>
           </div>
           <div class="fortune-btns">
-            ${pendingFortune ? `<button id="ft-detail-btn" style="font-size:12px;padding:6px 10px;">详情</button>` : ""}
-            <button id="ft-roll-btn" ${fortuneRolls >= 2 ? "disabled" : ""} style="font-size:12px;padding:6px 10px;background:var(--card-white);border-color:var(--gold);color:#875C05;font-weight:700;">
-              ${fortuneRolls === 0 ? "抽签" : fortuneRolls === 1 ? "改命(1)" : "已抽完"}
+            <button id="ft-detail-btn" ${pendingFortune ? "" : "disabled"} style="font-size:12px;padding:6px 10px;">效果</button>
+            <button id="ft-roll-btn" ${rollsLeft <= 0 ? "disabled" : ""} style="font-size:12px;padding:6px 10px;background:var(--gold);border-color:#A16207;color:#FFFDF8;font-weight:700;">
+              ${rollBtnTxt}
             </button>
           </div>
         </div>
-        <div class="section-label">选择你的求职赛道：</div>
+        <div class="section-label">选择求职赛道（专属黑话、笔试与面试题）：</div>
         <div class="tracks-col">${trackCards}</div>
-        <button id="title-start-btn" class="btn-primary red title-cta">开始求职 · 迎战已读不回</button>
-        <div class="title-foot">纯本地运行 · 自动存档 · 快捷键 M 静音 / Esc 关弹窗</div>
+        <button id="title-start-btn" class="btn-primary red title-cta">投递简历 · 开始冒险  →</button>
+        <div class="title-foot">单局约 6~10 分钟 · 图鉴内可免费看解锁提示</div>
       `;
 
       $("#title-codex-btn", screen).onclick = () => {
@@ -861,10 +888,9 @@
       $("#ft-roll-btn", screen).onclick = () => {
         if (fortuneRolls >= 2) return;
         fortuneRolls += 1;
-        AM.play("coin");
         pendingFortune = pickRand(GD.FORTUNES);
-        const isBad = GD.PERK_DETAILS[pendingFortune.perk]?.is_debuff;
-        Stamp.show(isBad ? "凶签预警" : "好运加持", isBad ? "#D63638" : "#C98A09", 4);
+        const isBad = String(pendingFortune.sign || "").includes("凶");
+        AM.play(isBad ? "read_fail" : "coin", -1.0);
         preserveScroll(screen, draw);
       };
       screen.querySelectorAll(".track-card").forEach((el) => {
@@ -875,7 +901,7 @@
         };
       });
       $("#title-start-btn", screen).onclick = () => {
-        AM.play("paper");
+        AM.play("stamp", -2.0, 1.05);
         gc.startNewRun(selectedTrack);
         if (pendingFortune) {
           gc.addPerk(pendingFortune.perk);
@@ -1066,7 +1092,7 @@
   function showAct2Screen() {
     currentScreen = "act2";
     act6ItemCallback = null;
-    gc.setStage(2, "第 2 幕 · 已读与抽卡");
+    gc.setStage(2, "第 2 幕 · 聊天与抽卡");
     renderHud();
 
     const chat = pickRand(GD.ACT2_CHATS);
@@ -1111,34 +1137,31 @@
       return "全能防坑选手";
     }
 
-    function drawChat() {
-      const logHtml = log
-        .map((m) => {
-          if (m.side === "system") return `<div class="chat-sys">${esc(m.text)}</div>`;
-          if (m.side === "me") {
-            return `<div class="chat-row me">
-              ${m.tag ? `<span class="chat-read-tag">${esc(m.tag)}</span>` : ""}
-              <div class="chat-bubble me">${esc(m.text)}</div>
-              <img src="assets/images/player_avatar.svg" alt="" />
-            </div>`;
-          }
-          return `<div class="chat-row hr">
-            <img src="assets/images/hr_smile.svg" alt="" />
-            <div class="chat-bubble hr">${esc(m.text)}</div>
-          </div>`;
-        })
-        .join("");
-
-      let trayHtml = "";
-      if (chatDone) {
-        trayHtml = `<button id="act2-to-gacha" class="btn-primary full-cta" style="background:var(--amber);border-color:#B45309;color:#FFFDF8;">一键生成随机简历卡（可锁定重抽） →</button>`;
-      } else if (!introReady) {
-        trayHtml = `<div class="chat-tray-hint">对方消息加载中……</div>`;
-      } else {
-        trayHtml = `<div class="chat-tray-hint">选一句回复（无明牌标签，凭直觉判断！）：</div>
-           ${shuffledChoices.map((c, idx) => `<button class="chat-choice-btn" data-idx="${idx}" ${choiceLocked ? "disabled" : ""}>${esc(c.text)}</button>`).join("")}`;
+    function makeChatMsgEl(m) {
+      const el = document.createElement("div");
+      if (m.side === "system") {
+        el.className = "chat-sys";
+        el.textContent = m.text;
+        return el;
       }
+      if (m.side === "me") {
+        el.className = "chat-row me";
+        el.innerHTML = `${m.tag ? `<span class="chat-read-tag">${esc(m.tag)}</span>` : ""}
+          <div class="chat-bubble me">${esc(m.text)}</div>
+          <img src="assets/images/player_avatar.svg" alt="" />`;
+        return el;
+      }
+      el.className = "chat-row hr";
+      el.innerHTML = `<img src="assets/images/hr_smile.svg" alt="" />
+        <div class="chat-bubble hr">${esc(m.text)}</div>`;
+      return el;
+    }
 
+    let chatScrollEl = null;
+    let chatTrayEl = null;
+
+    function ensureChatShell() {
+      if (chatScrollEl && chatTrayEl && screen.contains(chatScrollEl)) return;
       screen.innerHTML = `
         <div class="card chat-frame">
           <div class="chat-head">
@@ -1149,28 +1172,51 @@
             </div>
             <span class="badge" style="background:var(--teal);color:#FFFDF8;">招聘直聊</span>
           </div>
-          <div class="chat-scroll" id="chat-scroll">${logHtml}</div>
-          <div class="chat-tray">${trayHtml}</div>
+          <div class="chat-scroll" id="chat-scroll"></div>
+          <div class="chat-tray" id="chat-tray"></div>
         </div>
       `;
+      chatScrollEl = $("#chat-scroll", screen);
+      chatTrayEl = $("#chat-tray", screen);
+      log.forEach((m) => chatScrollEl.appendChild(makeChatMsgEl(m)));
+    }
 
-      const sc = $("#chat-scroll", screen);
-      sc.scrollTop = sc.scrollHeight;
+    function appendChatMessage(m) {
+      log.push(m);
+      ensureChatShell();
+      chatScrollEl.appendChild(makeChatMsgEl(m));
+      chatScrollEl.scrollTop = chatScrollEl.scrollHeight;
+    }
+
+    function renderChatTray() {
+      ensureChatShell();
+      let trayHtml = "";
+      if (chatDone) {
+        trayHtml = `<button id="act2-to-gacha" class="btn-primary full-cta" style="background:var(--amber);border-color:#B45309;color:#FFFDF8;">一键生成随机简历卡（可锁定重抽） →</button>`;
+      } else if (!introReady) {
+        trayHtml = `<div class="chat-tray-hint">对方消息加载中……</div>`;
+      } else {
+        trayHtml = `<div class="chat-tray-hint">选一句回复（无明牌标签，凭直觉判断！）：</div>
+           ${shuffledChoices.map((c, idx) => `<button class="chat-choice-btn" data-idx="${idx}" ${choiceLocked ? "disabled" : ""}>${esc(c.text)}</button>`).join("")}`;
+      }
+      chatTrayEl.innerHTML = trayHtml;
 
       if (chatDone) {
-        $("#act2-to-gacha", screen).onclick = () => {
+        $("#act2-to-gacha", chatTrayEl).onclick = () => {
           AM.play("paper");
           mode = "gacha";
+          chatScrollEl = null;
+          chatTrayEl = null;
           drawGacha();
         };
       } else if (introReady && !choiceLocked) {
-        screen.querySelectorAll(".chat-choice-btn").forEach((btn) => {
+        chatTrayEl.querySelectorAll(".chat-choice-btn").forEach((btn) => {
           btn.onclick = () => {
             if (choiceLocked) return;
             choiceLocked = true;
             const c = shuffledChoices[Number(btn.dataset.idx)];
             AM.play("click");
-            log.push({ side: "me", text: c.text, tag: "已读" });
+            appendChatMessage({ side: "me", text: c.text, tag: "已读" });
             Stamp.show(c.stamp || "已发送", "#1F8A70", 4);
             if (c.danmaku) Danmaku.push(c.danmaku, "#353C49");
             const isCounter = !!(c.effects && c.effects.counter);
@@ -1182,15 +1228,15 @@
               setTimeout(() => Danmaku.push(`🎁 获得道具【${GD.ITEMS[c.item_reward].name}】！`, GD.ITEMS[c.item_reward].color), 400);
             }
             if (gc.ending_triggered) return;
-            drawChat();
+            renderChatTray();
 
             // Sequential HR reply after 0.70s (matches Godot)
             setTimeout(() => {
               if (currentScreen !== "act2" || mode !== "chat" || gc.ending_triggered) return;
               AM.play("ding");
-              log.push({ side: "hr", text: c.reply });
+              appendChatMessage({ side: "hr", text: c.reply });
               chatDone = true;
-              drawChat();
+              renderChatTray();
             }, 700);
           };
         });
@@ -1198,26 +1244,27 @@
     }
 
     function playChatIntro() {
+      ensureChatShell();
+      renderChatTray();
       let delay = 100;
       for (const item of chat.opening_log) {
         const it = Object.assign({}, item);
         setTimeout(() => {
           if (currentScreen !== "act2" || mode !== "chat") return;
-          log.push(it);
           if (it.side === "me") {
             AM.play("read_fail", -2.0);
             Danmaku.push("经典起手：已读不回 3 天", "#353C49");
           } else if (it.side === "hr") {
             AM.play("ding");
           }
-          drawChat();
+          appendChatMessage(it);
         }, delay);
         delay += 500;
       }
       setTimeout(() => {
         if (currentScreen !== "act2" || mode !== "chat") return;
         introReady = true;
-        drawChat();
+        renderChatTray();
       }, delay + 120);
     }
 
@@ -1329,7 +1376,8 @@
       };
     }
 
-    drawChat();
+    ensureChatShell();
+    renderChatTray();
     playChatIntro();
   }
 
@@ -1337,13 +1385,17 @@
   function showAct3Screen() {
     currentScreen = "act3";
     act6ItemCallback = null;
-    gc.setStage(3, "第 3 幕 · 紧急作业");
+    gc.setStage(3, "第 3 幕 · 免费打工");
     renderHud();
 
     const task = pickRand(GD.ACT3_TASKS[gc.track_id]);
     gc.recordQuote(task.quote_id, task.title);
-    const taskIcons = ["task_grind.svg", "task_watermark.svg", "task_slacker.svg", "task_block.svg"];
-    const taskColors = ["#D63638", "#2563EB", "#1F8A70", "#C98A09"];
+    const stripMeta = [
+      { img: "assets/images/task_grind.svg", color: "#475569", soft: "#F1EFEA", tag: "硬扛" },
+      { img: "assets/images/task_slacker.svg", color: "#1F8A70", soft: "#E6F5F0", tag: "摸鱼" },
+      { img: "assets/images/task_watermark.svg", color: "#2563EB", soft: "#EBF2FE", tag: "防嫖" },
+      { img: "assets/images/task_block.svg", color: "#D63638", soft: "#FEECEC", tag: "掀桌" },
+    ];
     let chosenResult = null;
 
     const screen = document.createElement("div");
@@ -1356,64 +1408,79 @@
     function draw() {
       const stripsHtml = task.choices
         .map((c, idx) => {
-          const col = taskColors[idx % 4];
-          return `<div class="action-strip ${chosenResult ? "dimmed" : ""}" data-idx="${idx}" style="border-left-color:${col};">
-            <img src="assets/images/${taskIcons[idx % 4]}" alt="" />
+          const m = stripMeta[idx % stripMeta.length];
+          return `<div class="action-strip ${chosenResult ? "dimmed" : ""}" data-idx="${idx}" style="border-left-color:${m.color};">
+            <img src="${m.img}" alt="" />
             <div class="action-mid">
               <div class="action-title-row">
-                <span class="action-title" style="color:${col};">${esc(c.label)}</span>
+                <span class="action-title" style="color:${m.color};">${esc(c.label)}</span>
+                ${c.item_reward ? `<span class="badge" style="background:var(--gold-soft);color:#8E6105;border-color:var(--gold);font-size:10px;">★ 掉道具</span>` : ""}
               </div>
               <div class="action-desc">${esc(c.text)}</div>
             </div>
+            <span class="boss-card-badge" style="color:${m.color};background:${m.soft};border-color:${m.color};">提交 →</span>
           </div>`;
         })
         .join("");
 
       const resultHtml = chosenResult
-        ? `<div class="result-card">
-            <div class="result-title">处理结果：${esc(chosenResult.stamp)}</div>
-            <div class="result-action">你的操作：${esc(chosenResult.label)} — ${esc(chosenResult.text)}</div>
-            <div class="result-body">${esc(chosenResult.result)}</div>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;">
-              ${chosenResult.deltaBadges.map((b) => `<span class="badge" style="background:var(--card-white);border-color:var(--border-dark);">${esc(b)}</span>`).join("")}
-            </div>
-            <button id="act3-next-btn" class="btn-primary teal full-cta">前往第 4 幕 · 业务主管面试</button>
+        ? `<div class="result-card" style="border-color:var(--teal);">
+            <div class="result-title" style="color:${chosenResult.color};">工单回执：${esc(chosenResult.stamp)}</div>
+            <div class="result-action">你的处理：${esc(chosenResult.text)}</div>
+            <div class="result-body">${esc(chosenResult.body)}</div>
+            <button id="act3-next-btn" class="btn-primary red full-cta">进入第 4 幕 · 业务面修罗场  →</button>
           </div>`
         : "";
 
       screen.innerHTML = `
         <div class="card task-brief">
           <div class="task-tags">
-            <span class="badge" style="background:var(--red);color:#FFFDF8;">突发工单</span>
-            <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;">免费劳动预警</span>
+            <span class="badge" style="background:var(--red);color:#FFFDF8;">急件 · 免费试稿单</span>
+            <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;border-color:var(--amber);">今晚 22:00 截止</span>
           </div>
           <div class="task-title">${esc(task.title)}</div>
+          <div class="divider"></div>
           <div class="task-desc">${esc(task.desc)}</div>
         </div>
-        <div class="strip-list">${stripsHtml}</div>
-        ${resultHtml}
+        ${!chosenResult ? `<div style="font-size:13px;font-weight:700;color:var(--ink-soft);">选择处理方案并提交工单：</div><div class="strip-list">${stripsHtml}</div>` : resultHtml}
       `;
 
       if (!chosenResult) {
         screen.querySelectorAll(".action-strip").forEach((el) => {
           el.onclick = () => {
-            const c = task.choices[Number(el.dataset.idx)];
-            const isCounter = !!(c.effects && c.effects.counter);
-            gc.registerComboStep(isCounter);
-            const deltas = gc.applyEffects(c.effects || {}, true);
-            if (c.item_reward) {
-              gc.addItem(c.item_reward);
-              setTimeout(() => Danmaku.push(`🎁 获赠道具【${GD.ITEMS[c.item_reward].name}】！`, GD.ITEMS[c.item_reward].color), 380);
+            const idx = Number(el.dataset.idx);
+            const c = task.choices[idx];
+            const m = stripMeta[idx % stripMeta.length];
+            const eff = c.effects || {};
+            let dmPool;
+            if ((eff.counter || 0) > 0) {
+              dmPool = ["反手就是一套组合拳", "这波老板得连夜改PPT", "直接给白嫖党上一课", "建议录屏发小红书避雷"];
+            } else if ((eff.dignity || 0) < 0) {
+              dmPool = ["免费劳力+1，老板笑出声", "试岗方案：上线直接变正式版", "这活干完人家连谢谢都不发", "尊严换空气，血亏"];
+            } else {
+              dmPool = ["打太极十级选手", "既没白给也没翻脸，老油条了", "这句抄下来明天发我老板"];
             }
-            Stamp.show(c.stamp, isCounter ? "#D63638" : "#2563EB", isCounter ? 7 : 4);
+            Danmaku.push(pickRand(dmPool), m.color);
+            const deltas = gc.applyEffects(eff, true);
+            let rewardNote = "";
+            if (c.item_reward) {
+              const rid = c.item_reward;
+              gc.addItem(rid);
+              AM.play("coin");
+              Danmaku.push(`白嫖的【${GD.ITEMS[rid].name}】它不香吗？`, "#C98A09");
+              rewardNote = `\n\n【获得道具】${GD.ITEMS[rid].name} — ${GD.ITEMS[rid].short}`;
+            }
+            Stamp.show(c.stamp, m.color, 5);
+            if (gc.ending_triggered) return;
+            const dParts = gc.formatDeltas(deltas);
+            const deltaLine = dParts.length ? `\n数值变化：${dParts.join("  ·  ")}` : "";
             chosenResult = {
               stamp: c.stamp,
-              label: c.label,
               text: c.text,
-              result: c.result,
-              deltaBadges: gc.formatDeltas(deltas),
+              color: m.color,
+              body: c.result + deltaLine + rewardNote,
             };
-            if (!gc.ending_triggered) preserveScroll(screen, draw);
+            preserveScroll(screen, draw);
           };
         });
       } else {
@@ -1432,7 +1499,7 @@
   function showAct45Screen(actNum) {
     currentScreen = actNum === 4 ? "act4" : "act5";
     act6ItemCallback = null;
-    gc.setStage(actNum, actNum === 4 ? "第 4 幕 · 业务面试" : "第 5 幕 · 王总终面");
+    gc.setStage(actNum, actNum === 4 ? "第 4 幕 · 业务面" : "第 5 幕 · 老板面");
     renderHud();
 
     let questions = [];
@@ -2015,22 +2082,30 @@
     const end = GD.ENDINGS[endingId] || GD.ENDINGS.barely_landed;
     const isNew = SM.unlockEnding(end.id);
     SM.recordRun(gc.negotiated_salary, gc.red_flags_found, gc.counters_count);
+    if (end.rank === "SSR" || end.rank === "SR") AM.play("victory");
+    else AM.play("gameover");
+
     const track = gc.getTrack();
     const totalEndings = Object.keys(GD.ENDINGS).length;
     const totalFlags = Object.keys(GD.ALL_RED_FLAGS).length;
+    const personaPart = gc.resume_persona ? `（人设：${gc.resume_persona}）` : "";
+    const shareText = `【已读不回：求职大冒险】我通关了「${track.name}」${personaPart}，解锁 ${end.rank} 结局《${end.title}》！揪出 ${gc.red_flags_found} 条红旗、反杀 ${gc.counters_count} 次、最终底薪估算 ¥${gc.negotiated_salary}/月。`;
+    const metaText = `${track.name}  ·  ${gc.current_jd.company}${gc.resume_persona ? `\n简历人设：${gc.resume_persona}` : ""}`;
+    const cleanQ = String(gc.most_absurd_quote || "").trim().replace(/^「/, "").replace(/」$/, "");
 
     const screen = document.createElement("div");
     screen.className = "screen ending-scroll";
     screen.innerHTML = `
       <div class="poster" style="border-color:${end.color};">
         <div class="poster-tags">
-          <span class="badge" style="background:${end.color};color:#FFFDF8;">${esc(end.tag)}</span>
-          ${isNew ? `<span class="badge" style="background:var(--gold);color:#FFFDF8;">NEW 新结局</span>` : ""}
+          <span class="badge" style="background:var(--slate);color:#FFFDF8;">防坑战力报告</span>
+          <span class="badge" style="background:${end.color}18;color:${end.color};border-color:${end.color};">${esc(end.tag)}</span>
+          ${isNew ? `<span class="badge" style="background:var(--gold-soft);color:#8E6105;border-color:var(--gold);">★ 新解锁!</span>` : ""}
         </div>
         <div class="poster-head">
           <div class="poster-head-left">
-            <div class="poster-title" style="color:${end.color};">${esc(end.title)}</div>
-            <div class="poster-meta">${esc(track.name)} · ${esc(gc.resume_persona || "求职幸存者")}\n累计转场开销：${fmtMoney(gc.living_cost_total)}</div>
+            <div class="poster-title" style="color:var(--ink);">《${esc(end.title)}》</div>
+            <div class="poster-meta">${esc(metaText)}</div>
           </div>
           <div class="poster-stamp" style="border-color:${end.color};color:${end.color};">
             <div class="poster-rank">${esc(end.rank)}</div>
@@ -2039,49 +2114,49 @@
         </div>
         <div class="poster-epi">${esc(end.epilogue)}</div>
         <div class="metrics-grid">
-          <div class="metric-chip">
-            <div class="metric-lbl">稳拿预估月薪</div>
-            <div class="metric-val" style="color:var(--teal);">${fmtMoney(gc.negotiated_salary)}</div>
+          <div class="metric-chip" style="border-color:var(--teal);">
+            <div class="metric-lbl">稳拿月薪估算</div>
+            <div class="metric-val" style="color:var(--teal);">¥${gc.negotiated_salary}</div>
           </div>
-          <div class="metric-chip">
-            <div class="metric-lbl">揪出红旗</div>
-            <div class="metric-val" style="color:var(--red);">${gc.red_flags_found} 条</div>
+          <div class="metric-chip" style="border-color:var(--red);">
+            <div class="metric-lbl">揪出 JD 红旗</div>
+            <div class="metric-val" style="color:var(--red);">${gc.red_flags_found} / ${gc.total_red_flags_in_jd}</div>
           </div>
-          <div class="metric-chip">
-            <div class="metric-lbl">反杀次数</div>
-            <div class="metric-val" style="color:var(--blue);">${gc.counters_count} 次</div>
+          <div class="metric-chip" style="border-color:var(--gold);">
+            <div class="metric-lbl">反杀 / 最高连击</div>
+            <div class="metric-val" style="color:#A16207;">${gc.counters_count} 次 · x${Math.max(1, gc.max_combo)}</div>
           </div>
-          <div class="metric-chip">
-            <div class="metric-lbl">最高连击</div>
-            <div class="metric-val" style="color:var(--gold);">x${gc.max_combo}</div>
+          <div class="metric-chip" style="border-color:var(--amber);">
+            <div class="metric-lbl">求职总开销</div>
+            <div class="metric-val" style="color:var(--amber);">¥${gc.living_cost_total}</div>
           </div>
         </div>
         <div class="quote-box">
-          <div class="quote-lbl">本局最离谱金句</div>
-          <div class="quote-txt">「${esc(gc.most_absurd_quote)}」</div>
+          <div class="quote-lbl">本局遭遇最离谱名言：</div>
+          <div class="quote-txt">「${esc(cleanQ)}」</div>
         </div>
-        <div class="poster-prog">图鉴进度：结局 ${SM.data.endings_unlocked.length}/${totalEndings} · 红旗 ${SM.data.red_flags_unlocked.length}/${totalFlags} · 已玩 ${SM.data.total_runs} 局</div>
+        <div class="poster-prog">图鉴进度：结局 ${SM.data.endings_unlocked.length}/${totalEndings} · 红旗 ${SM.data.red_flags_unlocked.length}/${totalFlags} · 最高 ¥${SM.data.best_salary}</div>
+        <button id="end-replay-btn" class="btn-primary red full-cta">再投一份 · 再来一局</button>
         <div class="poster-btn-row">
-          <button id="end-copy-btn">复制战报</button>
-          <button id="end-codex-btn">打开图鉴</button>
-          <button id="end-home-btn">回首页</button>
+          <button id="end-copy-btn">复制战报文案</button>
+          <button id="end-codex-btn">防坑图鉴</button>
+          <button id="end-home-btn">返回主页</button>
         </div>
-        <button id="end-replay-btn" class="btn-primary red full-cta">再来一局 · 刷全结局</button>
       </div>
     `;
     contentHost.innerHTML = "";
     contentHost.appendChild(screen);
 
-    $("#end-copy-btn", screen).onclick = () => {
-      AM.play("click");
-      const txt = `《已读不回：求职大冒险》战报\n结局：【${end.rank}】${end.title}\n赛道：${track.name}\n稳拿月薪：${fmtMoney(gc.negotiated_salary)}\n揪出红旗：${gc.red_flags_found} 条 | 反杀：${gc.counters_count} 次 | 最高连击：x${gc.max_combo}\n最离谱金句：「${gc.most_absurd_quote}」`;
+    const copyBtn = $("#end-copy-btn", screen);
+    copyBtn.onclick = () => {
+      AM.play("coin");
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).then(
-          () => Stamp.show("已复制战报", "#1F8A70", 0),
-          () => fallbackCopy(txt)
+        navigator.clipboard.writeText(shareText).then(
+          () => { copyBtn.textContent = "✓ 已复制！"; },
+          () => fallbackCopy(shareText)
         );
       } else {
-        fallbackCopy(txt);
+        fallbackCopy(shareText);
       }
     };
 
@@ -2094,7 +2169,7 @@
       ta.select();
       try {
         document.execCommand("copy");
-        Stamp.show("已复制战报", "#1F8A70", 0);
+        copyBtn.textContent = "✓ 已复制！";
       } catch (e) {
         Stamp.show("请手动截图", "#D98218", 0);
       }
@@ -2110,7 +2185,7 @@
       showTitleScreen();
     };
     $("#end-replay-btn", screen).onclick = () => {
-      AM.play("paper");
+      AM.play("stamp", -2.0);
       gc.startNewRun(gc.track_id);
       showAct1Screen();
     };
