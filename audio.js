@@ -1,5 +1,6 @@
-// AudioManager: plays the original 12 Godot .wav SFX files with an 8-player pool,
-// matching audio_manager.gd 1:1 (plus graceful Web Audio fallback if a file cannot play).
+// AudioManager: plays the original 12 Godot .wav SFX files using Web Audio API
+// (decoded AudioBuffers for zero-cutoff polyphony and instant playback), with a
+// per-sound HTMLAudioElement clone pool fallback for file:// local opens.
 window.AudioManager = (function () {
   const SFX_PATHS = {
     click: "assets/audio/click.wav",
@@ -17,12 +18,19 @@ window.AudioManager = (function () {
   };
 
   const listeners = [];
-  const pool = [];
-  let nextIdx = 0;
+  const buffers = {};      // key -> AudioBuffer (Web Audio primary path)
+  const audioPools = {};   // key -> HTMLAudioElement[] (per-sound fallback pool)
+  const MAX_POOL_PER_SFX = 4;
+
   let muted = false;
   let lastHoverMs = 0;
-  let unlocked = false;
-  let fallbackCtx = null;
+  let ctx = null;
+  let decodingStarted = false;
+  let isFileProtocol = false;
+
+  try {
+    isFileProtocol = window.location && window.location.protocol === "file:";
+  } catch (e) {}
 
   try {
     const raw = localStorage.getItem("read_no_reply_save_v1");
@@ -32,82 +40,144 @@ window.AudioManager = (function () {
     }
   } catch (e) {}
 
-  // Pre-create pooled Audio elements matching Godot's 8 AudioStreamPlayers
-  for (let i = 0; i < 8; i++) {
-    const a = new Audio();
-    a.preload = "auto";
-    pool.push(a);
-  }
-
-  // Preload SFX into browser cache
-  const preloaded = {};
+  // Pre-build per-sound HTMLAudioElement pools (never swap src during playback)
   Object.keys(SFX_PATHS).forEach((key) => {
-    const a = new Audio(SFX_PATHS[key]);
-    a.preload = "auto";
-    preloaded[key] = a;
+    const path = SFX_PATHS[key];
+    const list = [];
+    const first = new Audio(path);
+    first.preload = "auto";
+    list.push(first);
+    audioPools[key] = list;
   });
 
-  function unlockAudio() {
-    if (unlocked) return;
-    unlocked = true;
+  function ensureContext() {
+    if (ctx) return ctx;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC && !fallbackCtx) fallbackCtx = new AC();
-      if (fallbackCtx && fallbackCtx.state === "suspended") fallbackCtx.resume().catch(() => {});
-    } catch (e) {}
+      if (AC) ctx = new AC();
+    } catch (e) {
+      ctx = null;
+    }
+    return ctx;
   }
 
-  window.addEventListener("pointerdown", unlockAudio, { once: true, passive: true });
-  window.addEventListener("touchstart", unlockAudio, { once: true, passive: true });
+  function decodeAllBuffers() {
+    if (decodingStarted || isFileProtocol) return;
+    const ac = ensureContext();
+    if (!ac) return;
+    decodingStarted = true;
 
-  function fallbackBeep(name, vol, pitch) {
+    Object.keys(SFX_PATHS).forEach((key) => {
+      fetch(SFX_PATHS[key])
+        .then((res) => {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then((arr) => ac.decodeAudioData(arr))
+        .then((buf) => {
+          buffers[key] = buf;
+        })
+        .catch(() => {
+          // Silently fall back to per-sound HTMLAudioElement pool for this SFX
+        });
+    });
+  }
+
+  function unlockAudio() {
+    const ac = ensureContext();
+    if (ac && ac.state === "suspended") {
+      ac.resume().catch(() => {});
+    }
+    decodeAllBuffers();
+  }
+
+  // Keep unlock resilient across touch/mouse/keyboard & tab switches
+  ["pointerdown", "touchstart", "mousedown", "keydown"].forEach((ev) => {
+    window.addEventListener(ev, unlockAudio, { passive: true });
+  });
+
+  // Start decoding eagerly on http/https (GitHub Pages, local server)
+  if (!isFileProtocol) {
+    decodeAllBuffers();
+  }
+
+  function playViaHtmlAudio(key, vol, pitch) {
+    const pool = audioPools[key];
+    if (!pool || pool.length === 0) return;
+
+    // Pick an idle (paused or ended) player for this SFX so we never cut off an active sound
+    let player = null;
+    for (let i = 0; i < pool.length; i++) {
+      if (pool[i].paused || pool[i].ended) {
+        player = pool[i];
+        break;
+      }
+    }
+    if (!player && pool.length < MAX_POOL_PER_SFX) {
+      player = pool[0].cloneNode();
+      player.preload = "auto";
+      pool.push(player);
+    }
+    if (!player) {
+      player = pool[0];
+    }
+
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!fallbackCtx) fallbackCtx = new AC();
-      if (fallbackCtx.state === "suspended") fallbackCtx.resume().catch(() => {});
-      const t0 = fallbackCtx.currentTime;
-      const osc = fallbackCtx.createOscillator();
-      const g = fallbackCtx.createGain();
-      osc.type = name === "stamp" ? "triangle" : "sine";
-      osc.frequency.setValueAtTime((name === "stamp" ? 130 : 520) * pitch, t0);
-      osc.frequency.exponentialRampToValueAtTime((name === "stamp" ? 48 : 260) * pitch, t0 + 0.08);
-      g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.18 * vol, t0 + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
-      osc.connect(g);
-      g.connect(fallbackCtx.destination);
-      osc.start(t0);
-      osc.stop(t0 + 0.13);
+      player.volume = vol;
+      player.playbackRate = pitch;
+      try {
+        player.currentTime = 0;
+      } catch (e) {}
+      const pr = player.play();
+      if (pr && typeof pr.catch === "function") {
+        pr.catch(() => {});
+      }
     } catch (e) {}
   }
 
   function play(name, volDb = 0, pitchScale = 1) {
     if (muted) return;
-    const path = SFX_PATHS[name];
-    if (!path) return;
+    if (!SFX_PATHS[name]) return;
+
     if (name === "hover") {
       const now = performance.now();
       if (now - lastHoverMs < 70) return;
       lastHoverMs = now;
     }
+
     const vol = Math.min(1, Math.max(0.05, Math.pow(10, volDb / 20)));
-    const p = pitchScale || 1;
-    try {
-      const player = pool[nextIdx];
-      nextIdx = (nextIdx + 1) % pool.length;
-      player.pause();
-      player.src = path;
-      player.currentTime = 0;
-      player.volume = vol;
-      player.playbackRate = p;
-      const pr = player.play();
-      if (pr && typeof pr.catch === "function") {
-        pr.catch(() => fallbackBeep(name, vol, p));
+    const pitch = pitchScale || 1;
+
+    // Primary path: Web Audio API decoded AudioBuffer (zero cutoff, true polyphony)
+    const buf = buffers[name];
+    if (buf) {
+      const ac = ensureContext();
+      if (ac) {
+        if (ac.state === "suspended") {
+          ac.resume().catch(() => {});
+        }
+        try {
+          const src = ac.createBufferSource();
+          const gain = ac.createGain();
+          src.buffer = buf;
+          src.playbackRate.value = pitch;
+          gain.gain.value = vol;
+          src.connect(gain);
+          gain.connect(ac.destination);
+          src.onended = () => {
+            try { src.disconnect(); } catch (e) {}
+            try { gain.disconnect(); } catch (e) {}
+          };
+          src.start(0);
+          return;
+        } catch (e) {
+          // Fall through to HTMLAudio fallback
+        }
       }
-    } catch (e) {
-      fallbackBeep(name, vol, p);
     }
+
+    // Fallback path: per-sound HTMLAudio clone pool (no src reassignment, no cross-sound cutoff)
+    playViaHtmlAudio(name, vol, pitch);
   }
 
   function setMuted(val) {
