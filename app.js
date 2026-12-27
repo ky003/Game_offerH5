@@ -1307,7 +1307,7 @@
           <div class="matcher-head">
             <span class="badge" style="background:var(--amber-soft);color:#9A5B0D;border-color:var(--amber);">免手抄！随机简历词条匹配</span>
             <h2>凑一套顺眼的「打工人人设」</h2>
-            <p>每轮最多锁定 ${maxLocks} 个词条；纯随机抽取，负面词条较多，见好就锁！</p>
+            <p>每轮最多锁定 ${maxLocks} 个词条，纯随机抽取，见好就锁！</p>
           </div>
           <div class="matcher-list">${rowsHtml}</div>
           <div class="summary-bar">

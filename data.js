@@ -163,7 +163,7 @@ window.GameData = {
         intro: "本公司深耕AI+Web3+元宇宙三核赛道，现诚聘改变世界的极客伙伴。",
         clauses: [
           { text: "扁平化管理，老板直接对接你的每个代码提交。", flag_id: "rf_flat", stamp: "画饼预警", danmaku: "翻译：老板要亲自数你敲了几行" },
-          { text: "提供国家规定的五险一金与正常法定节假日。", flag_id: "", safe_note: "这句其实挺正常的，至少账面上守法。" },
+          { text: "提供国家规定的五险一金与正常法定节假日。", flag_id: "", safe_note: "基础福利，别手滑点了。" },
           { text: "全栈独立闭环：兼顾前后端、运维、测试与老板PPT演示。", flag_id: "rf_fullstack", stamp: "全栈牛马", danmaku: "一个人就是整个产研中心！" },
           { text: "弹性工作制，结果导向，保持手机24小时畅通。", flag_id: "rf_oncall", stamp: "下班失联禁止", danmaku: "弹性=向上无限延展" },
           { text: "配备双显示器，办公工位采光良好。", flag_id: "", safe_note: "正常硬件配置，别太草木皆兵。" },
@@ -318,7 +318,7 @@ window.GameData = {
           effects: { offer: 8, dignity: 8, mind: 5 },
           stamp: "话术稳健",
           reply: "这个……入职后业务会跟你说清楚的，先同步份简历卡片吧。",
-          danmaku: "既没硬刚也没白给，稳！",
+          danmaku: "一问补贴就开始打太极了",
         },
         {
           text: "这么晚发消息，贵司平时也这么「急」吗？",
@@ -349,7 +349,7 @@ window.GameData = {
           text: "挺有意思的，不过我觉得先看我过往项目会更准～",
           effects: { offer: 11, dignity: 9, mind: 5 },
           stamp: "轻松拉回",
-          reply: "确实是我问跑偏了！那就直接生成一份你的简历卡吧。",
+          reply: "咳，是我问偏了。你先填一下简历吧。",
           danmaku: "笑眯眯把话题拉回来了",
         },
         {
@@ -412,7 +412,7 @@ window.GameData = {
           effects: { offer: 9, dignity: 11, mind: 6 },
           stamp: "边界清晰",
           reply: "行吧，脱敏思路也行，先把档案补了。",
-          danmaku: "既给了诚意又守住了底线！",
+          danmaku: "脱敏思路给到位，白嫖不了。",
         },
         {
           text: "半小时能出完整方案的话，那我直接按咨询费 2000 报价？",
@@ -848,7 +848,7 @@ window.GameData = {
           effects: { offer: 8, mind: 8, dignity: 22, counter: 1 },
           mood: "shock",
           stamp: "证据暴击",
-          reply: "你连这都截图了？行行行，我的锅，跳过寒暄直接聊！",
+          reply: "你连这都截图了？行吧，算我迟到，直接聊正事。",
         },
       },
       {
