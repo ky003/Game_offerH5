@@ -733,7 +733,7 @@
           <div style="font-size:13px;color:var(--ink);">${esc(it.desc)}</div>
         </div>` : ""}
       </div>
-      <button id="ft-close-btn" class="btn-primary full-cta" style="margin-top:8px;">知道了</button>
+      <button id="ft-close-btn" class="btn-primary teal full-cta" style="margin-top:8px;">知道了</button>
     </div>`;
     $("#ft-close-btn", overlay).onclick = () => {
       AM.play("click");
